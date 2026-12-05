@@ -15,6 +15,8 @@ class Settings(BaseSettings):
     google_oauth_client_secret: str = ""
     session_secret: str = ""  # random string; empty = random per start (users re-login after restarts)
     allowed_email_domains: str = ""  # e.g. "hadartech.co.il,example.com" – empty = any
+    # Individual addresses allowed in addition to the domains (e.g. personal gmail.com testers).
+    allowed_emails: str = ""
     scheduler_interval_seconds: int = 10  # how often to start due bots / collect finished ones
     output_language: str = "he"  # language of the summary / documents
 
@@ -73,6 +75,10 @@ class Settings(BaseSettings):
     ms_drive_id: str = ""  # document library (drive) id
     # Google Workspace (Drive + Gmail) – one service account for both
     google_service_account_file: str = ""
+    # Alternative for a personal (free) Google account, which has no service-account delegation:
+    # a one-time OAuth consent of that account, created by `python -m meeting_scribe.google_connect`.
+    # Used for Drive and Gmail when the file exists; files are saved in, and mail sent from, that account.
+    google_user_token_file: str = ""
     # Act as this Workspace user (domain-wide delegation). Required for a regular "My Drive"
     # because service accounts have no storage quota; optional when using a Shared Drive.
     google_impersonate_user: str = ""
@@ -93,6 +99,21 @@ class Settings(BaseSettings):
     @property
     def allowed_domains(self) -> list[str]:
         return [d.strip().lower() for d in self.allowed_email_domains.split(",") if d.strip()]
+
+    @property
+    def allowed_email_list(self) -> list[str]:
+        return [e.strip().lower() for e in self.allowed_emails.split(",") if e.strip()]
+
+    def email_allowed(self, email: str, hd: str | None = None, check_hd: bool = False) -> bool:
+        """No restriction configured = anyone. Otherwise a listed address, or an address of an
+        allowed domain (with check_hd: a Google Workspace account of that domain)."""
+        email = email.lower()
+        if not self.allowed_domains and not self.allowed_email_list:
+            return True
+        if email in self.allowed_email_list:
+            return True
+        domain = email.rpartition("@")[2]
+        return domain in self.allowed_domains and (not check_hd or hd in self.allowed_domains)
 
 
 @lru_cache

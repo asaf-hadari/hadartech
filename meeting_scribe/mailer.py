@@ -91,10 +91,10 @@ class Mailer:
 
     def _send_gmail(self, to, subject, text, body_html, attachments) -> None:
         """Google Workspace: service account with domain-wide delegation for the gmail.send
-        scope, sending as MAIL_FROM (a real mailbox or group alias of that user)."""
-        from .google_auth import GMAIL_SEND_SCOPE, GoogleCredentials
-        creds = self._auth or GoogleCredentials(
-            self.s.google_service_account_file, [GMAIL_SEND_SCOPE], self.s.mail_from)
+        scope, sending as MAIL_FROM (a real mailbox or group alias of that user).
+        Personal account: sends from the account of GOOGLE_USER_TOKEN_FILE."""
+        from .google_auth import GMAIL_SEND_SCOPE, google_credentials
+        creds = self._auth or google_credentials(self.s, [GMAIL_SEND_SCOPE], self.s.mail_from)
         raw = base64.urlsafe_b64encode(
             self.build_message(to, subject, text, body_html, attachments).as_bytes()).decode()
         http = self._http or httpx.Client(timeout=60)

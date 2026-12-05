@@ -181,6 +181,66 @@ Google משנה את מבנה הדף מדי פעם, ולכן כל הסלקטור
 
 **מגבלה:** בישיבות גדולות Meet מציג רק חלק מהמשתתפים על המסך. משתתף שלא מוצג לא יזוהה כשהוא מדבר, וחלק מהקטעים יסומנו "דובר לא מזוהה".
 
+## בדיקה עם חשבון Google חינמי (לפני חיבור הארגון)
+
+אפשר לבדוק את כל התהליך עם חשבון Gmail פרטי. ההבדל מהגדרת הארגון: בחשבון חינמי אין חשבון שירות עם הרשאות לכל הארגון (Workspace). במקומו, החשבון מאשר פעם אחת לאפליקציה לשמור קבצים ב-Drive שלו ולשלוח מיילים ממנו.
+
+**מה צריך:**
+- **החשבון שלך** (`you@gmail.com`) – מזמין את התמלול; הקבצים נשמרים ב-Drive שלו והמיילים נשלחים ממנו.
+- **חשבון Gmail נוסף לבוט** (למשל `scribe.bot.test@gmail.com`) – הבוט נכנס לישיבה בשמו. לא כדאי להשתמש בחשבון שלך, כי אז הבוט ייראה בישיבה כמוך.
+
+### 1. פרויקט Google Cloud (חינם)
+1. נכנסים ל-[console.cloud.google.com](https://console.cloud.google.com) עם החשבון שלך ויוצרים פרויקט.
+2. **APIs & Services ← Library** – מפעילים את **Google Drive API** ואת **Gmail API**.
+3. **OAuth consent screen**:
+   - User type: **External**. מצב **Testing** מספיק.
+   - ב-**Test users** מוסיפים את `you@gmail.com`.
+4. **Credentials ← Create credentials ← OAuth client ID ← Web application**, ומוסיפים ב-Authorized redirect URIs:
+   - `https://<הכתובת שלך>/auth/callback` (כניסה לאפליקציה)
+   - `http://localhost:8765/` (החיבור החד-פעמי ל-Drive ול-Gmail)
+
+### 2. הגדרות ב-`.env`
+```
+ALLOWED_EMAIL_DOMAINS=
+ALLOWED_EMAILS=you@gmail.com
+GOOGLE_OAUTH_CLIENT_ID=...
+GOOGLE_OAUTH_CLIENT_SECRET=...
+STORAGE_BACKEND=gdrive
+GOOGLE_SERVICE_ACCOUNT_FILE=
+GOOGLE_USER_TOKEN_FILE=/secrets/google-user-token.json
+MAIL_BACKEND=gmail
+MAIL_FROM=you@gmail.com
+```
+`ALLOWED_EMAILS` מגביל את הכניסה לכתובות שברשימה בלבד, כך שאף אחד אחר לא יכול להשתמש בשרת הבדיקה.
+
+### 3. חיבור Drive ו-Gmail (פעם אחת)
+```bash
+python -m meeting_scribe.google_connect --out secrets/google-user-token.json
+```
+1. פותחים את הקישור שמודפס ומתחברים עם `you@gmail.com`.
+2. Google מציג אזהרה "האפליקציה לא אומתה", כי היא במצב בדיקה. לוחצים **Continue** ומסמנים את שתי ההרשאות.
+3. הקובץ נשמר. אם הפקודה רצה על שרת בלי דפדפן, פותחים את הקישור במחשב. הדפדפן יסיים בדף localhost שלא נטען, ומדביקים את הכתובת מהשורה שלו בחלון הפקודה.
+
+> ⚠️ במצב Testing, Google מבטל את האישור אחרי **7 ימים**, ואז צריך להריץ את הפקודה שוב. זה בסדר לבדיקה. לשימוש קבוע עוברים להגדרת Workspace שבסעיף הבא.
+
+### 4. חשבון הבוט
+מריצים `python -m meeting_scribe.bot.login` ומתחברים עם חשבון הבוט (ראו "הגדרת חשבון הבוט" למעלה). בישיבה של חשבון פרטי, הבוט ממתין בלובי עד שמארח הישיבה לוחץ **"קבלה" (Admit)**.
+
+### 5. תמלול וסיכום בלי שרת חזק
+מחשב רגיל בלי כרטיס מסך מתמלל לאט מאוד. לבדיקה אפשר להשתמש ב-Gemini עם מפתח API מ-[aistudio.google.com](https://aistudio.google.com):
+```
+GEMINI_API_KEY=...
+TRANSCRIPTION_ENGINES=gemini:gemini-2.5-flash
+SUMMARY_MODELS=gemini:gemini-2.5-flash
+```
+אפשר גם להשאיר את Claude לסיכום עם `ANTHROPIC_API_KEY`.
+
+> ⚠️ בשכבה החינמית של Gemini, Google רשאית להשתמש בתוכן לשיפור המודלים. לבדיקה משתמשים בישיבת ניסיון, לא בישיבה אמיתית של הארגון.
+
+### 6. איפה מריצים
+- **במחשב שלך:** `docker compose up` ופותחים `http://localhost:8000` (ב-`PUBLIC_BASE_URL=http://localhost:8000`, ובכתובות ההפניה של ה-OAuth Client מוסיפים `http://localhost:8000/auth/callback`). כך בודקים את התהליך מהמחשב.
+- **עם הטלפון:** צריך כתובת HTTPS. מקימים מכונה בענן לפי הסעיף "שרת" למעלה. חשבון Google Cloud חדש מקבל קרדיט ניסיון.
+
 ## הגדרה ב-Google Workspace (Google Meet + Drive + Gmail)
 
 שמירה ב-**Google Drive** ומייל דרך **Gmail**, עם חשבון שירות אחד.

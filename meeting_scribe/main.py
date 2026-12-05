@@ -162,8 +162,7 @@ def create_app(pipeline: Pipeline | None = None, settings: Settings | None = Non
             req.requester_email, req.requester_name = user["email"], user["name"] or req.requester_name
         if not req.requester_email:
             raise HTTPException(422, "יש להזין כתובת מייל")
-        domain = req.requester_email.split("@")[1].lower()
-        if settings.allowed_domains and domain not in settings.allowed_domains:
+        if not settings.email_allowed(req.requester_email):
             raise HTTPException(403, "כתובת המייל אינה של הארגון")
         try:
             folder = p.storage.validate_folder(req.folder)

@@ -1,7 +1,7 @@
 """Sign in with the organization's Google accounts (OpenID Connect).
 
 Enabled when GOOGLE_OAUTH_CLIENT_ID is set. Only accounts of ALLOWED_EMAIL_DOMAINS (Workspace
-domain) may sign in. The signed-in user is the requester: no typing of e-mail addresses, and
+domain) and addresses listed in ALLOWED_EMAILS may sign in. The signed-in user is the requester: no typing of e-mail addresses, and
 each user sees only their own orders.
 """
 from __future__ import annotations
@@ -55,7 +55,7 @@ def make_router(s: Settings, http: httpx.Client | None = None,
         request.session["oauth_state"] = state
         params = {"client_id": s.google_oauth_client_id, "redirect_uri": redirect_uri, "response_type": "code",
                   "scope": "openid email profile", "state": state, "prompt": "select_account"}
-        if len(s.allowed_domains) == 1:
+        if len(s.allowed_domains) == 1 and not s.allowed_email_list:
             params["hd"] = s.allowed_domains[0]  # Google shows only accounts of this domain
         return RedirectResponse(f"{AUTH_URL}?{urlencode(params)}")
 
@@ -72,11 +72,8 @@ def make_router(s: Settings, http: httpx.Client | None = None,
             raise HTTPException(502, "Google לא אישר את ההתחברות")
         claims = verify(r.json()["id_token"])  # signature, audience, expiry
         email = (claims.get("email") or "").lower()
-        domain = email.rpartition("@")[2]
-        if not claims.get("email_verified") or (s.allowed_domains and domain not in s.allowed_domains):
-            raise HTTPException(403, "רק חשבונות Google של הארגון מורשים")
-        if s.allowed_domains and claims.get("hd") not in s.allowed_domains:
-            raise HTTPException(403, "רק חשבונות Google Workspace של הארגון מורשים")
+        if not claims.get("email_verified") or not s.email_allowed(email, claims.get("hd"), check_hd=True):
+            raise HTTPException(403, "החשבון הזה אינו מורשה להשתמש במערכת")
         request.session["user"] = {"email": email, "name": claims.get("name", "")}
         return RedirectResponse("/", status_code=303)
 

@@ -39,10 +39,9 @@ def make_storage(settings: Settings) -> Storage:
         return SharePointStorage(settings.ms_tenant_id, settings.ms_client_id,
                                  settings.ms_client_secret, settings.ms_drive_id)
     if settings.storage_backend == "gdrive":
-        from ..google_auth import DRIVE_SCOPE, GoogleCredentials
+        from ..google_auth import DRIVE_SCOPE, google_credentials
         from .gdrive import GoogleDriveStorage
-        creds = GoogleCredentials(settings.google_service_account_file, [DRIVE_SCOPE],
-                                  settings.google_impersonate_user)
+        creds = google_credentials(settings, [DRIVE_SCOPE], settings.google_impersonate_user)
         return GoogleDriveStorage(creds, settings.gdrive_root_folder_id,
                                   share_with_requester=settings.gdrive_share_with_requester,
                                   share_role=settings.gdrive_share_role,
