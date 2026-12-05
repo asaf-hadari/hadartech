@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>מתמלל ישיבות</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1d2433; --muted:#667085; --accent:#2f5bea; --ok:#12805c; --bad:#c0362c; --line:#e3e6eb; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: "Segoe UI", Arial, sans-serif; background:var(--bg); color:var(--ink); }
+  main { max-width: 960px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 24px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:24px; margin-bottom:24px; }
+  .grid { display:grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .full { grid-column: 1 / -1; }
+  label { display:block; font-weight:600; font-size:14px; margin-bottom:6px; }
+  .hint { font-weight:400; color:var(--muted); font-size:12px; }
+  input { width:100%; padding:10px 12px; border:1px solid var(--line); border-radius:8px; font-size:15px; font-family:inherit; }
+  input:focus { outline:2px solid var(--accent); outline-offset:-1px; }
+  input[type=url], input[type=email] { direction:ltr; text-align:right; }
+  button { background:var(--accent); color:#fff; border:0; border-radius:8px; padding:11px 22px; font-size:15px; font-weight:600; cursor:pointer; }
+  button:disabled { opacity:.6; cursor:default; }
+  button.link { background:none; color:var(--bad); padding:0; font-size:13px; }
+  #msg { margin-top:12px; font-size:14px; }
+  .err { color:var(--bad); } .okm { color:var(--ok); }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td { text-align:right; padding:10px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:600; }
+  .pill { display:inline-block; padding:2px 10px; border-radius:999px; font-size:12px; font-weight:600; background:#eef1f6; }
+  .s-completed { background:#e3f5ee; color:var(--ok); } .s-failed { background:#fbe9e7; color:var(--bad); }
+  .s-in_call, .s-transcribing, .s-processing { background:#e8eefc; color:var(--accent); }
+  @media (max-width:640px) { .grid { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>מתמלל ישיבות</h1>
+  <p class="sub">הבוט מצטרף לישיבה, מתמלל לפי דוברים, מסכם החלטות ומשימות, שומר את הקבצים בתיקיה שבחרתם ושולח לכם מייל בסיום.</p>
+
+  <section class="card">
+    <form id="f" class="grid">
+      <div class="full">
+        <label for="meeting_url">קישור לישיבה <span class="hint">Zoom / Teams / Google Meet / Webex</span></label>
+        <input id="meeting_url" name="meeting_url" type="url" required placeholder="https://teams.microsoft.com/l/meetup-join/...">
+      </div>
+      <div>
+        <label for="title">נושא הישיבה</label>
+        <input id="title" name="title" placeholder="ישיבת צוות שבועית">
+      </div>
+      <div>
+        <label for="join_at">מועד הצטרפות <span class="hint">ריק = עכשיו</span></label>
+        <input id="join_at" name="join_at" type="datetime-local">
+      </div>
+      <div>
+        <label for="requester_name">שם המזמין</label>
+        <input id="requester_name" name="requester_name">
+      </div>
+      <div>
+        <label for="requester_email">מייל לקבלת הסיכום</label>
+        <input id="requester_email" name="requester_email" type="email" required>
+      </div>
+      <div class="full">
+        <label for="folder">תיקיית יעד לקבצים <span class="hint">לדוגמה: הנהלה/2026/ישיבות צוות</span></label>
+        <input id="folder" name="folder" required>
+      </div>
+      <div class="full"><button id="submit" type="submit">שליחת הבוט לישיבה</button><div id="msg" role="status"></div></div>
+    </form>
+  </section>
+
+  <section class="card">
+    <h2 style="margin-top:0;font-size:18px">הזמנות אחרונות</h2>
+    <table>
+      <thead><tr><th>ישיבה</th><th>מזמין</th><th>סטטוס</th><th>תוצאה</th></tr></thead>
+      <tbody id="jobs"><tr><td colspan="4">טוען…</td></tr></tbody>
+    </table>
+  </section>
+</main>
+<script>
+const STATUS = { scheduled:"ממתין לישיבה", in_call:"בישיבה – מקליט", transcribing:"מתמלל", processing:"מסכם ושומר", completed:"הושלם", failed:"נכשל" };
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const $ = id => document.getElementById(id);
+$("requester_email").value = localStorage.getItem("email") || "";
+$("requester_name").value = localStorage.getItem("name") || "";
+
+$("f").addEventListener("submit", async e => {
+  e.preventDefault();
+  const data = Object.fromEntries(new FormData(e.target));
+  if (data.join_at) data.join_at = new Date(data.join_at).toISOString(); else delete data.join_at;
+  localStorage.setItem("email", data.requester_email); localStorage.setItem("name", data.requester_name);
+  $("submit").disabled = true; $("msg").textContent = "";
+  try {
+    const r = await fetch("/api/jobs", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(data) });
+    const j = await r.json();
+    if (!r.ok) throw new Error(Array.isArray(j.detail) ? j.detail.map(d => d.msg.replace(/^Value error, /, "")).join(" · ") : j.detail);
+    $("msg").className = "okm"; $("msg").textContent = "הבוט נשלח. בסיום הישיבה יישלח סיכום למייל " + data.requester_email;
+    $("meeting_url").value = ""; $("title").value = ""; $("join_at").value = "";
+    load();
+  } catch (err) { $("msg").className = "err"; $("msg").textContent = err.message || "שגיאה"; }
+  finally { $("submit").disabled = false; }
+});
+
+async function cancel(id) {
+  if (!confirm("לבטל/להוציא את הבוט מהישיבה?")) return;
+  await fetch(`/api/jobs/${id}/cancel`, { method:"POST" }); load();
+}
+
+async function load() {
+  const jobs = await (await fetch("/api/jobs")).json();
+  $("jobs").innerHTML = jobs.length ? jobs.map(j => `<tr>
+    <td><b>${esc(j.summary?.title || j.title || "ללא נושא")}</b><br><small>${esc((j.join_at || j.created_at).slice(0,16).replace("T"," "))}</small></td>
+    <td>${esc(j.requester_name || j.requester_email)}</td>
+    <td><span class="pill s-${j.status}">${STATUS[j.status] || j.status}</span>
+        ${["scheduled","in_call"].includes(j.status) ? `<br><button class="link" onclick="cancel('${j.id}')">ביטול</button>` : ""}</td>
+    <td>${j.folder_link ? `<a href="${esc(j.folder_link)}" target="_blank" rel="noopener">לתיקיה</a> · ${j.summary?.action_items?.length ?? 0} משימות` : esc(j.error || "")}</td>
+  </tr>`).join("") : `<tr><td colspan="4">אין הזמנות עדיין</td></tr>`;
+}
+load(); setInterval(load, 15000);
+</script>
+</body>
+</html>
