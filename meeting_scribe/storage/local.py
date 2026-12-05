@@ -19,7 +19,7 @@ class LocalStorage:
             raise StorageError("התיקיה חייבת להיות בתוך תיקיית הבסיס")
         return "/".join(parts)
 
-    def save(self, folder: str, files: list[OutputFile]) -> str:
+    def save(self, folder: str, files: list[OutputFile], requester_email: str | None = None) -> str:
         rel = self.validate_folder(folder)
         target = self.root / rel
         target.mkdir(parents=True, exist_ok=True)

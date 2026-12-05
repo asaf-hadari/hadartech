@@ -27,7 +27,7 @@ class Settings(BaseSettings):
     claude_effort: Literal["low", "medium", "high", "xhigh", "max"] = "high"
 
     # --- Storage ---------------------------------------------------------------
-    storage_backend: Literal["local", "sharepoint", "gdrive"] = "local"
+    storage_backend: Literal["local", "sharepoint", "gdrive"] = "gdrive"
     # local / network share (mounted)
     local_storage_root: str = "data/transcripts"
     local_link_base: str = ""  # e.g. "\\\\fileserver\\meetings" or "https://files.example/meetings"
@@ -36,14 +36,20 @@ class Settings(BaseSettings):
     ms_client_id: str = ""
     ms_client_secret: str = ""
     ms_drive_id: str = ""  # document library (drive) id
-    # Google Drive (service account)
-    gdrive_service_account_file: str = ""
-    gdrive_root_folder_id: str = ""  # shared-drive / folder under which requester folders are created
+    # Google Workspace (Drive + Gmail) – one service account for both
+    google_service_account_file: str = ""
+    # Act as this Workspace user (domain-wide delegation). Required for a regular "My Drive"
+    # because service accounts have no storage quota; optional when using a Shared Drive.
+    google_impersonate_user: str = ""
+    gdrive_root_folder_id: str = ""  # Shared Drive / folder under which requester folders are created
+    gdrive_share_with_requester: bool = True  # give the requester access to the folder
+    gdrive_share_role: Literal["reader", "commenter", "writer"] = "writer"
+    gdrive_convert_to_google_docs: bool = True  # store Word files as Google Docs
 
     # --- Email -----------------------------------------------------------------
-    mail_backend: Literal["smtp", "graph", "console"] = "smtp"
+    mail_backend: Literal["gmail", "smtp", "graph", "console"] = "gmail"
     mail_from: str = "meeting-scribe@example.com"
-    smtp_host: str = "localhost"
+    smtp_host: str = "smtp.gmail.com"
     smtp_port: int = 587
     smtp_username: str = ""
     smtp_password: str = ""

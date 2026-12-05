@@ -61,22 +61,25 @@ def failure_email(job: dict, error: str) -> tuple[str, str, str]:
 
 
 class Mailer:
-    def __init__(self, settings: Settings, http: httpx.Client | None = None, graph_auth=None):
+    def __init__(self, settings: Settings, http: httpx.Client | None = None, auth=None):
+        # auth: optional injected credentials object with .headers() (Graph or Google)
         self.s = settings
         self._http = http
-        self._graph_auth = graph_auth
+        self._auth = auth
 
     def send(self, to: str, subject: str, text: str, body_html: str,
              attachments: list[OutputFile] = ()) -> None:
         backend = self.s.mail_backend
         if backend == "console":
             log.info("EMAIL to=%s subject=%s\n%s", to, subject, text)
+        elif backend == "gmail":
+            self._send_gmail(to, subject, text, body_html, attachments)
         elif backend == "smtp":
             self._send_smtp(to, subject, text, body_html, attachments)
         elif backend == "graph":
             self._send_graph(to, subject, body_html, attachments)
 
-    def _send_smtp(self, to, subject, text, body_html, attachments) -> None:
+    def build_message(self, to, subject, text, body_html, attachments) -> EmailMessage:
         msg = EmailMessage()
         msg["From"], msg["To"], msg["Subject"] = self.s.mail_from, to, subject
         msg.set_content(text)
@@ -84,6 +87,23 @@ class Mailer:
         for a in attachments:
             main, _, sub = a.mime.partition("/")
             msg.add_attachment(a.content, maintype=main, subtype=sub, filename=a.name)
+        return msg
+
+    def _send_gmail(self, to, subject, text, body_html, attachments) -> None:
+        """Google Workspace: service account with domain-wide delegation for the gmail.send
+        scope, sending as MAIL_FROM (a real mailbox or group alias of that user)."""
+        from .google_auth import GMAIL_SEND_SCOPE, GoogleCredentials
+        creds = self._auth or GoogleCredentials(
+            self.s.google_service_account_file, [GMAIL_SEND_SCOPE], self.s.mail_from)
+        raw = base64.urlsafe_b64encode(
+            self.build_message(to, subject, text, body_html, attachments).as_bytes()).decode()
+        http = self._http or httpx.Client(timeout=60)
+        r = http.post("https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
+                      headers=creds.headers(), json={"raw": raw})
+        r.raise_for_status()
+
+    def _send_smtp(self, to, subject, text, body_html, attachments) -> None:
+        msg = self.build_message(to, subject, text, body_html, attachments)
         with smtplib.SMTP(self.s.smtp_host, self.s.smtp_port, timeout=60) as smtp:
             if self.s.smtp_starttls:
                 smtp.starttls()
@@ -95,7 +115,7 @@ class Mailer:
         """Microsoft 365: app permission Mail.Send; mail_from must be a real mailbox."""
         from .storage.sharepoint import GraphAuth, GRAPH
         http = self._http or httpx.Client(timeout=60)
-        auth = self._graph_auth or GraphAuth(self.s.ms_tenant_id, self.s.ms_client_id, self.s.ms_client_secret, http)
+        auth = self._auth or GraphAuth(self.s.ms_tenant_id, self.s.ms_client_id, self.s.ms_client_secret, http)
         payload = {
             "message": {
                 "subject": subject,

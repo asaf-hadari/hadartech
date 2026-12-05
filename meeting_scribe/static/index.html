@@ -41,8 +41,8 @@
   <section class="card">
     <form id="f" class="grid">
       <div class="full">
-        <label for="meeting_url">קישור לישיבה <span class="hint">Zoom / Teams / Google Meet / Webex</span></label>
-        <input id="meeting_url" name="meeting_url" type="url" required placeholder="https://teams.microsoft.com/l/meetup-join/...">
+        <label for="meeting_url">קישור לישיבה <span class="hint">Google Meet (נתמכים גם Zoom / Teams / Webex)</span></label>
+        <input id="meeting_url" name="meeting_url" type="url" required placeholder="https://meet.google.com/abc-defg-hij">
       </div>
       <div>
         <label for="title">נושא הישיבה</label>
@@ -61,8 +61,8 @@
         <input id="requester_email" name="requester_email" type="email" required>
       </div>
       <div class="full">
-        <label for="folder">תיקיית יעד לקבצים <span class="hint">לדוגמה: הנהלה/2026/ישיבות צוות</span></label>
-        <input id="folder" name="folder" required>
+        <label for="folder">תיקיית יעד ב-Google Drive <span class="hint">הדביקו קישור לתיקיה, או נתיב כמו הנהלה/2026/ישיבות צוות</span></label>
+        <input id="folder" name="folder" required placeholder="https://drive.google.com/drive/folders/...">
       </div>
       <div class="full"><button id="submit" type="submit">שליחת הבוט לישיבה</button><div id="msg" role="status"></div></div>
     </form>

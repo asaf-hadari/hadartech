@@ -88,7 +88,7 @@ class Pipeline:
                 meeting_date=meeting_date)
             files = build_outputs(job=job, turns=turns, raw_transcript=raw, summary=summary,
                                   participants=participants, meeting_date=meeting_date, lang=lang)
-            link = self.storage.save(job["folder"], files)
+            link = self.storage.save(job["folder"], files, requester_email=job["requester_email"])
             self.store.update(job_id, folder_link=link, summary_json=summary)
 
             subject, text, body_html = render_email(job, summary, link, participants, meeting_date, lang)

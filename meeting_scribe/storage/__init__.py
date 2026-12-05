@@ -15,7 +15,7 @@ class Storage(Protocol):
     def validate_folder(self, folder: str) -> str:
         """Normalize/validate a requester-supplied folder; raise StorageError if not allowed."""
 
-    def save(self, folder: str, files: list[OutputFile]) -> str:
+    def save(self, folder: str, files: list[OutputFile], requester_email: str | None = None) -> str:
         """Save files into folder (creating it) and return a link to the folder."""
 
 
@@ -39,6 +39,12 @@ def make_storage(settings: Settings) -> Storage:
         return SharePointStorage(settings.ms_tenant_id, settings.ms_client_id,
                                  settings.ms_client_secret, settings.ms_drive_id)
     if settings.storage_backend == "gdrive":
+        from ..google_auth import DRIVE_SCOPE, GoogleCredentials
         from .gdrive import GoogleDriveStorage
-        return GoogleDriveStorage(settings.gdrive_service_account_file, settings.gdrive_root_folder_id)
+        creds = GoogleCredentials(settings.google_service_account_file, [DRIVE_SCOPE],
+                                  settings.google_impersonate_user)
+        return GoogleDriveStorage(creds, settings.gdrive_root_folder_id,
+                                  share_with_requester=settings.gdrive_share_with_requester,
+                                  share_role=settings.gdrive_share_role,
+                                  convert_to_google_docs=settings.gdrive_convert_to_google_docs)
     raise ValueError(settings.storage_backend)

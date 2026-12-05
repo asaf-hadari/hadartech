@@ -6,4 +6,4 @@ python-docx>=1.1
 pydantic[email]>=2.6
 pydantic-settings>=2.2
 python-multipart>=0.0.9
-google-auth>=2.29   # only needed for the Google Drive storage backend
+google-auth[requests]>=2.29
