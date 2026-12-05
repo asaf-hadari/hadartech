@@ -238,7 +238,7 @@ SUMMARY_MODELS=gemini:gemini-2.5-flash
 > ⚠️ בשכבה החינמית של Gemini, Google רשאית להשתמש בתוכן לשיפור המודלים. לבדיקה משתמשים בישיבת ניסיון, לא בישיבה אמיתית של הארגון.
 
 ### 6. איפה מריצים
-- **במחשב שלך:** `docker compose up` ופותחים `http://localhost:8000` (ב-`PUBLIC_BASE_URL=http://localhost:8000`, ובכתובות ההפניה של ה-OAuth Client מוסיפים `http://localhost:8000/auth/callback`). כך בודקים את התהליך מהמחשב.
+- **במחשב שלך:** `docker compose run --rm -p 8000:8000 app` ופותחים `http://localhost:8000` (ב-`PUBLIC_BASE_URL=http://localhost:8000`, ובכתובות ההפניה של ה-OAuth Client מוסיפים `http://localhost:8000/auth/callback`). כך בודקים את התהליך מהמחשב.
 - **עם הטלפון:** צריך כתובת HTTPS. מקימים מכונה בענן לפי הסעיף "שרת" למעלה. חשבון Google Cloud חדש מקבל קרדיט ניסיון.
 
 ## הגדרה ב-Google Workspace (Google Meet + Drive + Gmail)
