@@ -1,0 +1,36 @@
+# Production: app + Caddy (automatic HTTPS certificate for your domain).
+#   1. Point a DNS name (e.g. scribe.example.co.il) to the server's IP.
+#   2. Put DOMAIN=scribe.example.co.il in .env (and PUBLIC_BASE_URL=https://scribe.example.co.il).
+#   3. docker compose up -d --build
+services:
+  app:
+    build: .
+    env_file: .env
+    environment:
+      DATABASE_PATH: /data/meeting_scribe.db
+      RECORDINGS_DIR: /data/recordings
+    volumes:
+      - scribe-data:/data
+      - ./secrets:/secrets:ro          # service-account.json etc.
+    shm_size: "1gb"                    # Chrome needs shared memory
+    restart: unless-stopped
+    # GPU transcription (NVIDIA): uncomment
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices: [{ driver: nvidia, count: 1, capabilities: [gpu] }]
+
+  caddy:
+    image: caddy:2
+    ports: ["80:80", "443:443"]
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    depends_on: [app]
+    restart: unless-stopped
+
+volumes:
+  scribe-data:
+  caddy-data:

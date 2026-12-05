@@ -5,16 +5,20 @@ import asyncio
 import json
 import logging
 import re
+import secrets
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from starlette.middleware.sessions import SessionMiddleware
 from pydantic import BaseModel, EmailStr, field_validator
 
 from . import db
+from .auth import auth_enabled, current_user, make_router
 from .config import Settings, get_settings
 from .launcher import BotLauncher
 from .mailer import Mailer
@@ -42,7 +46,7 @@ def build_pipeline(s: Settings) -> Pipeline:
 
 class JobRequest(BaseModel):
     meeting_url: str
-    requester_email: EmailStr
+    requester_email: EmailStr | None = None  # ignored when signed in with Google (the user is the requester)
     folder: str
     title: str = ""
     requester_name: str = ""
@@ -88,7 +92,7 @@ def public_job(job: dict, store: db.JobStore | None = None) -> dict:
 
 
 def create_app(pipeline: Pipeline | None = None, settings: Settings | None = None,
-               start_poller: bool = True) -> FastAPI:
+               start_poller: bool = True, auth_router=None) -> FastAPI:
     settings = settings or get_settings()
 
     @asynccontextmanager
@@ -111,13 +115,40 @@ def create_app(pipeline: Pipeline | None = None, settings: Settings | None = Non
             task.cancel()
 
     app = FastAPI(title="Meeting Scribe", lifespan=lifespan)
+    if auth_enabled(settings) and not settings.session_secret:
+        log.warning("SESSION_SECRET not set – users will have to sign in again after every restart")
+    app.add_middleware(SessionMiddleware, secret_key=settings.session_secret or secrets.token_urlsafe(32),
+                       session_cookie="scribe_session", max_age=30 * 24 * 3600, same_site="lax",
+                       https_only=settings.public_base_url.startswith("https://"))
+    if auth_enabled(settings):
+        app.include_router(auth_router or make_router(settings))
+    app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+    def user_of(request: Request) -> dict | None:
+        return current_user(request, settings)
 
     def P(request: Request) -> Pipeline:
         return request.app.state.pipeline
 
     @app.get("/")
-    def index():
+    def index(request: Request):
+        if auth_enabled(settings) and not request.session.get("user"):
+            return RedirectResponse("/auth/login")
         return FileResponse(STATIC / "index.html")
+
+    # PWA files must be served from the site root to control the whole app.
+    @app.get("/manifest.webmanifest")
+    def manifest():
+        return FileResponse(STATIC / "manifest.webmanifest", media_type="application/manifest+json")
+
+    @app.get("/sw.js")
+    def service_worker():
+        return FileResponse(STATIC / "sw.js", media_type="text/javascript")
+
+    @app.get("/api/me")
+    def me(request: Request):
+        user = user_of(request)
+        return {"auth": auth_enabled(settings), "user": user}
 
     @app.get("/healthz")
     def health():
@@ -126,6 +157,11 @@ def create_app(pipeline: Pipeline | None = None, settings: Settings | None = Non
     @app.post("/api/jobs", status_code=201)
     def create_job(req: JobRequest, request: Request):
         p = P(request)
+        user = user_of(request)
+        if user:
+            req.requester_email, req.requester_name = user["email"], user["name"] or req.requester_name
+        if not req.requester_email:
+            raise HTTPException(422, "יש להזין כתובת מייל")
         domain = req.requester_email.split("@")[1].lower()
         if settings.allowed_domains and domain not in settings.allowed_domains:
             raise HTTPException(403, "כתובת המייל אינה של הארגון")
@@ -179,27 +215,36 @@ def create_app(pipeline: Pipeline | None = None, settings: Settings | None = Non
 
     @app.get("/api/options")
     def options(request: Request):
+        user_of(request)
         return P(request).models.options()
 
     @app.get("/api/jobs")
     def list_jobs(request: Request):
         store = P(request).store
-        return [public_job(j, store) for j in store.recent()]
+        user = user_of(request)
+        jobs = store.recent()
+        if user:  # each user sees only the meetings they ordered
+            jobs = [j for j in jobs if any(x["email"] == user["email"] for x in store.subscribers(j["id"]))]
+        return [public_job(j, store) for j in jobs]
 
     @app.get("/api/jobs/{job_id}")
     def get_job(job_id: str, request: Request):
         store = P(request).store
+        user = user_of(request)
         job = store.get(job_id)
-        if not job:
+        if not job or (user and all(x["email"] != user["email"] for x in store.subscribers(job_id))):
             raise HTTPException(404)
         return public_job(job, store)
 
     @app.post("/api/jobs/{job_id}/cancel")
     def cancel_job(job_id: str, request: Request, body: CancelRequest | None = None):
         p = P(request)
+        user = user_of(request)
         job = p.store.get(job_id)
-        if not job:
+        if not job or (user and all(x["email"] != user["email"] for x in p.store.subscribers(job_id))):
             raise HTTPException(404)
+        if user:
+            body = CancelRequest(email=user["email"])
         if job["status"] not in (db.SCHEDULED, db.IN_CALL):
             raise HTTPException(409, "לא ניתן לבטל בשלב זה")
         result = p.cancel(job, body.email if body else None)

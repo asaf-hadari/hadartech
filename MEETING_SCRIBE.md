@@ -93,6 +93,52 @@ TRANSCRIPTION_ENGINES=Whisper מקומי=whisper:ivrit-ai/whisper-large-v3-turbo
 | תמלול ב-Whisper מקומי | **מומלץ מאוד GPU** (NVIDIA, 8GB ומעלה): שעת ישיבה מתומללת בכמה דקות. ב-CPU זה לוקח בערך כאורך הישיבה ויותר |
 | המודל `ivrit-ai/whisper-large-v3-turbo-ct2` | יורד מ-Hugging Face בהפעלה הראשונה (כ-1.6GB) ונשמר ב-`/data/models` |
 
+## אפליקציה בטלפון וכניסה עם Google של הארגון
+
+**מה העובדים מקבלים:** אפליקציה שמותקנת במסך הבית של הטלפון (PWA), באנדרואיד ובאייפון, בלי חנות אפליקציות.
+- הכניסה היא עם חשבון Google של הארגון, ורק עובדי הארגון יכולים להתחבר.
+- המייל של המזמין נקבע לפי המשתמש המחובר, וכל עובד רואה רק את ההזמנות שלו.
+- **באנדרואיד** אפשר לשתף קישור Meet מתוך היומן או מ-Gmail ישירות לאפליקציה ("שיתוף" ← "מתמלל"), והקישור ממולא בטופס.
+
+> הבוט עצמו רץ על **שרת**, לא בטלפון. הטלפון משמש להזמנה ולמעקב.
+
+### 1. שרת (מומלץ: Google Cloud של הארגון)
+1. ב-Google Cloud Console יוצרים מכונה וירטואלית (Compute Engine) עם Ubuntu 24.04:
+   - `e2-standard-4` (4 ליבות, 16GB) מתאים לעד שלושה בוטים במקביל.
+   - לתמלול Whisper מהיר צריך מכונה עם GPU, למשל `g2-standard-8` עם NVIDIA L4. בלי GPU אפשר לבחור Bedrock או Gemini לתמלול.
+2. מקצים כתובת IP קבועה ופותחים את פורטים 80 ו-443.
+3. ב-DNS של הארגון יוצרים רשומה, למשל `scribe.example.co.il`, שמצביעה לכתובת ה-IP.
+4. על השרת:
+   ```bash
+   sudo apt install -y docker.io docker-compose-v2 git
+   git clone <repo> && cd hadartech
+   cp .env.example .env && nano .env      # DOMAIN, PUBLIC_BASE_URL והשאר
+   mkdir secrets && cp ~/service-account.json secrets/
+   sudo docker compose up -d --build
+   ```
+   Caddy מנפיק תעודת HTTPS אוטומטית. HTTPS נדרש גם להתקנה בטלפון וגם לכניסה עם Google.
+
+### 2. כניסה עם Google (OAuth) – בפרויקט ה-Google Cloud של הארגון
+1. **APIs & Services → OAuth consent screen:**
+   - User type: **Internal**. כך רק משתמשי ה-Workspace של הארגון יכולים להתחבר, ואין צורך באישור של Google.
+   - שם האפליקציה: "מתמלל ישיבות".
+2. **APIs & Services → Credentials → Create credentials → OAuth client ID:**
+   - סוג: **Web application**.
+   - Authorized redirect URI: `https://scribe.example.co.il/auth/callback`.
+3. מעתיקים את ה-Client ID וה-Client Secret ל-`.env`:
+   - `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`.
+   - `SESSION_SECRET`: מחרוזת אקראית ארוכה.
+   - `ALLOWED_EMAIL_DOMAINS`: הדומיין של הארגון.
+4. מפעילים מחדש: `sudo docker compose up -d`.
+
+### 3. התקנה בטלפון
+- **אנדרואיד (Chrome):**
+  1. נכנסים ל-`https://scribe.example.co.il` ומתחברים עם חשבון הארגון.
+  2. תפריט ⋮ ← **"התקנת אפליקציה"** (או "הוספה למסך הבית").
+- **אייפון (Safari):**
+  1. נכנסים לכתובת ומתחברים.
+  2. כפתור השיתוף ← **"הוספה למסך הבית"**.
+
 ## הגדרת חשבון הבוט ב-Google
 1. ליצור ב-Workspace משתמש לבוט, למשל `meeting-scribe@example.co.il`. אפשר להשתמש באותו משתמש שמשמש ל-Drive ול-Gmail.
 2. להתחבר אליו פעם אחת בדפדפן של הבוט, על מחשב עם מסך:
@@ -183,6 +229,6 @@ docker run -p 8000:8000 --env-file .env -v scribe-data:/data -v /path/to/secrets
   - עם Whisper מקומי האודיו לא יוצא מהשרת.
   - עם Amazon Transcribe או Gemini, האודיו נשלח לחשבון הענן של הארגון.
   - למודל הסיכום נשלח רק טקסט התמלול.
-- **הזדהות:** לאפליקציה אין כניסה משתמשים משלה. יש להציב אותה מאחורי SSO של הארגון (למשל Google IAP או oauth2-proxy). `ALLOWED_EMAIL_DOMAINS` מגביל רק את כתובת היעד של המייל.
+- **הזדהות:** כניסה עם Google של הארגון (`GOOGLE_OAUTH_CLIENT_ID`). בלי ההגדרה הזו אין כניסה בכלל, ואז אסור לחשוף את האפליקציה לאינטרנט. זה מתאים רק לפיתוח.
 
 </div>

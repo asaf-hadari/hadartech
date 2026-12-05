@@ -2,11 +2,18 @@
 <html lang="he" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>מתמלל ישיבות</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#2f5bea">
+<link rel="icon" href="/static/icon-192.png">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="מתמלל">
 <style>
   :root { --bg:#f6f7f9; --card:#fff; --ink:#1d2433; --muted:#667085; --accent:#2f5bea; --ok:#12805c; --bad:#c0362c; --line:#e3e6eb; }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   body { margin:0; font-family: "Segoe UI", Arial, sans-serif; background:var(--bg); color:var(--ink); }
   main { max-width: 960px; margin: 0 auto; padding: 32px 20px 64px; }
   h1 { font-size: 26px; margin: 0 0 4px; }
@@ -31,11 +38,24 @@
   .pill { display:inline-block; padding:2px 10px; border-radius:999px; font-size:12px; font-weight:600; background:#eef1f6; }
   .s-completed { background:#e3f5ee; color:var(--ok); } .s-failed { background:#fbe9e7; color:var(--bad); }
   .s-in_call, .s-transcribing, .s-processing { background:#e8eefc; color:var(--accent); }
-  @media (max-width:640px) { .grid { grid-template-columns:1fr; } }
+  .userbar { display:flex; justify-content:space-between; align-items:center; color:var(--muted); font-size:14px; margin-bottom:16px; }
+  .userbar a { color:var(--accent); text-decoration:none; }
+  @media (max-width:640px) {
+    main { padding: 20px 14px calc(40px + env(safe-area-inset-bottom)); }
+    h1 { font-size: 22px; }
+    .card { padding: 16px; border-radius: 10px; }
+    .grid { grid-template-columns:1fr; gap: 12px; }
+    input, select, button { font-size: 16px; }   /* prevents iOS zoom on focus */
+    button[type=submit] { width: 100%; padding: 14px; }
+    thead { display:none; }
+    tr { display:block; border-bottom:1px solid var(--line); padding: 10px 0; }
+    td { display:block; border:0; padding: 2px 0; }
+  }
 </style>
 </head>
 <body>
 <main>
+  <div class="userbar" id="userbar" hidden><span id="who"></span><a href="/auth/logout">התנתקות</a></div>
   <h1>מתמלל ישיבות</h1>
   <p class="sub">הבוט מצטרף לישיבה, מתמלל לפי דוברים, מסכם החלטות ומשימות, שומר את הקבצים בתיקיה שבחרתם ושולח לכם מייל בסיום.</p>
 
@@ -53,11 +73,11 @@
         <label for="join_at">מועד הצטרפות <span class="hint">ריק = עכשיו</span></label>
         <input id="join_at" name="join_at" type="datetime-local">
       </div>
-      <div>
+      <div class="manual-id">
         <label for="requester_name">שם המזמין</label>
         <input id="requester_name" name="requester_name">
       </div>
-      <div>
+      <div class="manual-id">
         <label for="requester_email">מייל לקבלת הסיכום</label>
         <input id="requester_email" name="requester_email" type="email" required>
       </div>
@@ -97,7 +117,8 @@ $("f").addEventListener("submit", async e => {
   const data = Object.fromEntries(new FormData(e.target));
   if (data.join_at) data.join_at = new Date(data.join_at).toISOString(); else delete data.join_at;
   for (const k of ["transcription_engine", "summary_model"]) if (!data[k]) delete data[k];
-  localStorage.setItem("email", data.requester_email); localStorage.setItem("name", data.requester_name);
+  if (ME) { delete data.requester_email; delete data.requester_name; }
+  else { localStorage.setItem("email", data.requester_email); localStorage.setItem("name", data.requester_name); }
   $("submit").disabled = true; $("msg").textContent = "";
   try {
     const r = await fetch("/api/jobs", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(data) });
@@ -105,7 +126,7 @@ $("f").addEventListener("submit", async e => {
     if (!r.ok) throw new Error(Array.isArray(j.detail) ? j.detail.map(d => d.msg.replace(/^Value error, /, "")).join(" · ") : j.detail);
     $("msg").className = j.notice && !j.merged ? "err" : "okm";
     $("msg").textContent = j.merged ? j.notice
-      : "ההזמנה נקלטה. בסיום הישיבה יישלח סיכום למייל " + data.requester_email + (j.notice ? ". " + j.notice : "");
+      : "ההזמנה נקלטה. בסיום הישיבה יישלח סיכום למייל " + j.requester_email + (j.notice ? ". " + j.notice : "");
     $("meeting_url").value = ""; $("title").value = ""; $("join_at").value = "";
     load();
   } catch (err) { $("msg").className = "err"; $("msg").textContent = err.message || "שגיאה"; }
@@ -137,7 +158,28 @@ async function loadOptions() {
     if (list.length > 1) $(id).parentElement.hidden = false;
   }
 }
-loadOptions(); load(); setInterval(load, 15000);
+let ME = null;
+async function loadMe() {
+  const r = await fetch("/api/me");
+  if (r.status === 401) { location.href = "/auth/login"; return; }
+  const m = await r.json();
+  if (m.user) {
+    ME = m.user;
+    $("who").textContent = "מחובר/ת כ-" + (m.user.name || m.user.email);
+    $("userbar").hidden = false;
+    document.querySelectorAll(".manual-id").forEach(el => { el.hidden = true; el.querySelector("input").required = false; });
+  }
+}
+// Link shared into the app (Android share sheet) or opened with ?meeting=...
+(function prefillShared() {
+  const q = new URLSearchParams(location.search);
+  const text = [q.get("meeting"), q.get("shared_url"), q.get("shared_text")].filter(Boolean).join(" ");
+  const m = text.match(/https:\/\/meet\.google\.com\/[^\s"'<>]+/i);
+  if (m) $("meeting_url").value = m[0];
+  if (q.toString()) history.replaceState(null, "", "/");
+})();
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");
+loadMe().then(() => { loadOptions(); load(); }); setInterval(load, 15000);
 </script>
 </body>
 </html>

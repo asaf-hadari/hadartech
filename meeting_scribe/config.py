@@ -8,7 +8,12 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     # --- General -----------------------------------------------------------
+    public_base_url: str = "http://localhost:8000"  # e.g. https://scribe.example.co.il (login redirect)
     database_path: str = "data/meeting_scribe.db"
+    # Sign in with Google (OAuth client from Google Cloud Console). Empty client id = no login (dev only).
+    google_oauth_client_id: str = ""
+    google_oauth_client_secret: str = ""
+    session_secret: str = ""  # random string; empty = random per start (users re-login after restarts)
     allowed_email_domains: str = ""  # e.g. "hadartech.co.il,example.com" – empty = any
     scheduler_interval_seconds: int = 10  # how often to start due bots / collect finished ones
     output_language: str = "he"  # language of the summary / documents
