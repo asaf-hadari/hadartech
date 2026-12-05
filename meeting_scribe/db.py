@@ -19,7 +19,7 @@ FAILED = "failed"
 _COLUMNS = (
     "id", "created_at", "updated_at", "meeting_url", "title", "requester_name",
     "requester_email", "folder", "join_at", "status", "bot_id", "recording_id",
-    "transcript_id", "folder_link", "error", "summary_json",
+    "transcript_id", "folder_link", "error", "summary_json", "transcription_engine", "summary_model",
 )
 
 
@@ -43,6 +43,10 @@ class JobStore:
                     status TEXT NOT NULL, bot_id TEXT UNIQUE, recording_id TEXT,
                     transcript_id TEXT, folder_link TEXT, error TEXT, summary_json TEXT)"""
             )
+            existing = {r[1] for r in c.execute("PRAGMA table_info(jobs)")}
+            for col in ("transcription_engine", "summary_model"):  # added later – migrate old DBs
+                if col not in existing:
+                    c.execute(f"ALTER TABLE jobs ADD COLUMN {col} TEXT")
 
     @contextmanager
     def _tx(self):

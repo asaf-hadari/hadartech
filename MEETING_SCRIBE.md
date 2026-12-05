@@ -9,7 +9,7 @@
 - הקבצים נשמרים ב-Google Drive בתיקיה שהמזמין בחר.
 - בסיום נשלח למזמין מייל עם הסיכום וקישור לתיקיה.
 
-השירות החיצוני היחיד הוא Claude לסיכום (וכמובן Google Workspace).
+**הארגון בוחר אילו מודלים מתמללים ואילו מסכמים.** אפשר לחבר מודלים דרך ספקי הענן של הארגון עצמו (Amazon Bedrock או Gemini ב-Vertex AI). אפשר גם להשאיר את התמלול כולו על השרת, בלי שירות חיצוני.
 
 ## איך זה עובד
 
@@ -23,21 +23,61 @@
   • כל 250ms קורא מהמסך מי מסומן "מדבר" ← speakers.json
   • יוצא כשכולם עזבו, כשמבטלים, או אחרי זמן מקסימלי
       ▼
-Whisper (faster-whisper, מודל עברית של ivrit.ai) ← מילים עם זמנים
+מנוע תמלול לבחירה (Whisper מקומי / Amazon Transcribe / Gemini) ← מילים עם זמנים
       ▼
 התאמה: כל מילה משויכת לדובר שסומן כמדבר באותו רגע (align.py)
       ▼
-Claude: סיכום ומשימות ← Word / Google Docs ← Google Drive ← מייל למזמין
+מודל סיכום לבחירה (Claude / Bedrock / Vertex / Gemini) ← Word / Google Docs ← Drive ← מייל
 ```
 
 כל בוט רץ בתהליך נפרד. לכן קריסה של Chrome לא מפילה את השרת, ובוטים ממשיכים לרוץ גם כשהאפליקציה מופעלת מחדש.
+
+## בחירת מודלים – לפי החלטת הארגון
+
+מנהל המערכת קובע ב-`.env` אילו מודלים מותרים. כל רשומה בנויה כ-`ספק:מודל`, ואפשר להוסיף לפניה שם תצוגה: `שם=ספק:מודל`. הרשומה הראשונה ברשימה היא ברירת המחדל.
+אם `ALLOW_REQUESTER_MODEL_CHOICE=true`, המזמין בוחר מתוך הרשימה בטופס. אחרת תמיד נעשה שימוש בברירת המחדל.
+בכל מסמך סיכום מצוין באילו מודלים השתמשו.
+
+```ini
+SUMMARY_MODELS=Claude Opus 5.5=anthropic:claude-opus-5-5,Claude דרך Bedrock=bedrock:anthropic.claude-opus-5-5,Gemini=gemini:gemini-2.5-pro
+TRANSCRIPTION_ENGINES=Whisper מקומי=whisper:ivrit-ai/whisper-large-v3-turbo-ct2,Amazon Transcribe=aws-transcribe:he-IL
+```
+
+### מודלי סיכום
+| ספק | דוגמה | חיבור | הערות |
+|---|---|---|---|
+| `anthropic` | `anthropic:claude-opus-5-5` | `ANTHROPIC_API_KEY` | Claude API ישירות |
+| `bedrock` | `bedrock:anthropic.claude-opus-5-5` | הרשאות AWS ו-`AWS_REGION` | Claude דרך **Amazon Bedrock** בחשבון ה-AWS של הארגון |
+| `bedrock` | `bedrock:amazon.nova-pro-v1:0` (או Llama, Mistral וכו') | כנ"ל | **כל מודל אחר ב-Bedrock** דרך Converse API |
+| `vertex-claude` | `vertex-claude:claude-opus-5-5` | `GOOGLE_CLOUD_PROJECT` | Claude דרך Google Vertex AI |
+| `gemini` | `gemini:gemini-2.5-pro` | `GOOGLE_CLOUD_PROJECT` (**Vertex AI ארגוני**) או `GEMINI_API_KEY` | Gemini. מומלץ להשתמש בדגם העדכני שזמין בפרויקט |
+
+במודלי Claude, אם בקשת סיכום נדחית על ידי מסנני הבטיחות, המערכת מנסה שוב על מודל הגיבוי שמוגדר ב-`CLAUDE_REFUSAL_FALLBACK_MODEL`. זה עובד בכל שלושת הערוצים (ישיר, Bedrock ו-Vertex).
+
+### מנועי תמלול
+| ספק | דוגמה | איפה האודיו מעובד | הערות |
+|---|---|---|---|
+| `whisper` | `whisper:ivrit-ai/whisper-large-v3-turbo-ct2` | **על השרת שלנו בלבד** | מודל עברית של ivrit.ai. מומלץ GPU |
+| `aws-transcribe` | `aws-transcribe:he-IL` | Amazon Transcribe בחשבון ה-AWS של הארגון | נדרש `AWS_TRANSCRIBE_BUCKET`. האודיו והתוצאה נמחקים מ-S3 בסיום |
+| `gemini` | `gemini:gemini-2.5-pro` | Gemini (Vertex AI / API) | האודיו נשלח במקטעים של 10 דקות. הזמנים מדויקים פחות, ולכן השיוך לדוברים פחות מדויק |
+
+### הגדרת החיבורים
+- **Amazon Bedrock / Transcribe**
+  - הרשאות AWS רגילות: IAM Role של השרת, `AWS_PROFILE`, או `AWS_ACCESS_KEY_ID` עם `AWS_SECRET_ACCESS_KEY`.
+  - הרשאות IAM נדרשות: `bedrock:InvokeModel*`, `bedrock:Converse*`, `transcribe:*TranscriptionJob` ו-`s3:PutObject/GetObject/DeleteObject` על ה-bucket.
+  - ב-Bedrock צריך להפעיל גישה למודלים הרצויים (Model access).
+- **Vertex AI (Gemini ארגוני או Claude)**
+  - `GOOGLE_CLOUD_PROJECT` ו-`GOOGLE_CLOUD_LOCATION`.
+  - ההזדהות נעשית עם אותו חשבון שירות (`GOOGLE_SERVICE_ACCOUNT_FILE`), שצריך לקבל את התפקיד `Vertex AI User`.
+  - ל-Claude ב-Vertex צריך להפעיל את המודל ב-Model Garden.
+- **שמירת המידע בתוך הארגון:** עם Bedrock או Vertex AI, התמלול והסיכום עוברים רק דרך חשבון הענן של הארגון. עם Whisper, האודיו לא יוצא מהשרת בכלל.
 
 ## דרישות שרת
 | רכיב | הערה |
 |---|---|
 | Linux עם Xvfb, PulseAudio, ffmpeg ו-Chrome/Chromium | נכלל ב-Dockerfile |
 | כל בוט פעיל | כ-1 ליבת CPU ו-1GB זיכרון (`MAX_CONCURRENT_BOTS`) |
-| תמלול | **מומלץ מאוד GPU** (NVIDIA, 8GB ומעלה): שעת ישיבה מתומללת בכמה דקות. ב-CPU זה לוקח בערך כאורך הישיבה ויותר |
+| תמלול ב-Whisper מקומי | **מומלץ מאוד GPU** (NVIDIA, 8GB ומעלה): שעת ישיבה מתומללת בכמה דקות. ב-CPU זה לוקח בערך כאורך הישיבה ויותר |
 | המודל `ivrit-ai/whisper-large-v3-turbo-ct2` | יורד מ-Hugging Face בהפעלה הראשונה (כ-1.6GB) ונשמר ב-`/data/models` |
 
 ## הגדרת חשבון הבוט ב-Google
@@ -119,13 +159,17 @@ docker run -p 8000:8000 --env-file .env -v scribe-data:/data -v /path/to/secrets
 ## API
 | | |
 |---|---|
-| `POST /api/jobs` | `{meeting_url, requester_email, folder, title?, requester_name?, join_at?}` |
+| `GET /api/options` | המודלים שמותר לבחור |
+| `POST /api/jobs` | `{meeting_url, requester_email, folder, title?, requester_name?, join_at?, transcription_engine?, summary_model?}` |
 | `GET /api/jobs`, `GET /api/jobs/{id}` | סטטוס: scheduled → in_call → transcribing → processing → completed / failed |
 | `POST /api/jobs/{id}/cancel` | מבטל הזמנה מתוזמנת, או מוציא את הבוט מהישיבה (מה שהוקלט עד אז מעובד) |
 
 ## פרטיות ואבטחה
 - **ידיעת המשתתפים:** הבוט מופיע בישיבה בשם `BOT_NAME` וכותב בצ'אט שהישיבה מוקלטת (`BOT_ANNOUNCE_TEXT`). לפי החוק בישראל, משתתף בשיחה רשאי להקליט אותה. בכל זאת, מומלץ שתהיה מדיניות ארגונית ברורה.
-- **ההקלטה:** נמחקת מהשרת אחרי עיבוד מוצלח (`KEEP_AUDIO=false`). האודיו לא נשלח לשום שירות חיצוני. ל-Claude נשלח רק טקסט התמלול.
+- **ההקלטה:** נמחקת מהשרת אחרי עיבוד מוצלח (`KEEP_AUDIO=false`).
+  - עם Whisper מקומי האודיו לא יוצא מהשרת.
+  - עם Amazon Transcribe או Gemini, האודיו נשלח לחשבון הענן של הארגון.
+  - למודל הסיכום נשלח רק טקסט התמלול.
 - **הזדהות:** לאפליקציה אין כניסה משתמשים משלה. יש להציב אותה מאחורי SSO של הארגון (למשל Google IAP או oauth2-proxy). `ALLOWED_EMAIL_DOMAINS` מגביל רק את כתובת היעד של המייל.
 
 </div>

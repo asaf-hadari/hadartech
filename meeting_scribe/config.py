@@ -29,17 +29,32 @@ class Settings(BaseSettings):
     keep_audio: bool = False         # delete the recording after a successful run
     save_audio_to_folder: bool = False  # also upload audio.flac next to the transcript
 
-    # --- Speech-to-text (faster-whisper, on this server) ------------------------------
+    # --- Models: chosen by the organization ("provider:model", comma-separated, first = default) --
+    # See meeting_scribe/providers/__init__.py for all providers.
+    transcription_engines: str = "whisper:ivrit-ai/whisper-large-v3-turbo-ct2"
+    summary_models: str = "anthropic:claude-opus-5-5"
+    allow_requester_model_choice: bool = True  # show the lists in the order form
+
+    # --- Speech-to-text ------------------------------------------------------------------
     transcription_language: str = "he"
-    whisper_model: str = "ivrit-ai/whisper-large-v3-turbo-ct2"
     whisper_device: str = "auto"     # cuda | cpu | auto
     whisper_compute_type: str = "default"  # e.g. float16 on GPU, int8 on CPU
     speaker_lag_seconds: float = 0.3  # Meet's speaking indicator lags the audio
 
-    # --- Claude (summary) ------------------------------------------------------
+    # --- Provider connections ---------------------------------------------------------------
+    # Anthropic Claude API
     anthropic_api_key: str = ""
-    claude_model: str = "claude-opus-5-5"
     claude_effort: Literal["low", "medium", "high", "xhigh", "max"] = "high"
+    # If a Claude model declines (safety classifier), retry on this model; empty = off.
+    claude_refusal_fallback_model: str = "claude-opus-4-8"
+    # Amazon (Bedrock / Transcribe): credentials from the standard AWS chain
+    # (AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY, AWS_PROFILE, or the server's IAM role)
+    aws_region: str = "us-east-1"
+    aws_transcribe_bucket: str = ""  # S3 bucket for Amazon Transcribe (audio deleted after use)
+    # Google Vertex AI (Gemini enterprise / Claude on Vertex): uses GOOGLE_SERVICE_ACCOUNT_FILE or ADC
+    google_cloud_project: str = ""
+    google_cloud_location: str = "global"
+    gemini_api_key: str = ""  # alternative to Vertex AI: Gemini Developer API key
 
     # --- Storage ---------------------------------------------------------------
     storage_backend: Literal["local", "sharepoint", "gdrive"] = "gdrive"

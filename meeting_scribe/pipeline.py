@@ -20,6 +20,7 @@ from .documents import OutputFile, build_outputs
 from .launcher import BotLauncher
 from .mailer import Mailer, failure_email, render_email
 from .storage import Storage
+from .providers import ModelRegistry
 from .summarizer import Summarizer
 from .transcript import parse_transcript, speakers, to_text
 
@@ -48,8 +49,7 @@ class Pipeline:
     settings: Settings
     store: db.JobStore
     launcher: BotLauncher
-    transcriber: object  # .transcribe(audio_path, language) -> list[Word]
-    summarizer: Summarizer
+    models: ModelRegistry
     storage: Storage
     mailer: Mailer
     executor: ThreadPoolExecutor = field(default_factory=lambda: ThreadPoolExecutor(max_workers=1))
@@ -99,7 +99,8 @@ class Pipeline:
         job = self.store.get(job_id)
         out = self.launcher.out_dir(job_id)
         try:
-            words = self.transcriber.transcribe(str(out / "audio.flac"), self.settings.transcription_language)
+            transcriber = self.models.transcriber(job.get("transcription_engine"))
+            words = transcriber.transcribe(str(out / "audio.flac"), self.settings.transcription_language)
             events_file = out / "speakers.json"
             events = json.loads(events_file.read_text(encoding="utf-8")) if events_file.exists() else []
             segments = assign_speakers(words, events, lag=self.settings.speaker_lag_seconds)
@@ -123,7 +124,8 @@ class Pipeline:
             meeting_date = (job.get("join_at") or job["created_at"])[:10]
             lang = self.settings.output_language
 
-            summary = self.summarizer.summarize(
+            summarizer = Summarizer(self.models.summary_model(job.get("summary_model")), lang)
+            summary = summarizer.summarize(
                 to_text(turns), meeting_title=job.get("title") or "", participants=participants,
                 meeting_date=meeting_date)
             files = build_outputs(job=job, turns=turns, raw_transcript=segments, summary=summary,

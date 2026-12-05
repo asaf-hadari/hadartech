@@ -12,6 +12,7 @@ from meeting_scribe.asr import Word
 from meeting_scribe.config import Settings
 from meeting_scribe.main import create_app
 from meeting_scribe.pipeline import Pipeline
+from meeting_scribe.providers import ModelRegistry
 from meeting_scribe.storage import StorageError
 from meeting_scribe.storage.local import LocalStorage
 from meeting_scribe.transcript import parse_transcript
@@ -74,12 +75,12 @@ class FakeTranscriber:
         return WORDS
 
 
-class FakeSummarizer:
+class FakeJsonModel:
     def __init__(self):
         self.calls = []
 
-    def summarize(self, text, **kw):
-        self.calls.append((text, kw))
+    def generate_json(self, system, user, schema):
+        self.calls.append((system, user, schema))
         return SUMMARY
 
 
@@ -102,9 +103,13 @@ class InlineExecutor:
 def env(tmp_path):
     s = Settings(_env_file=None, database_path=":memory:", allowed_email_domains="org.co.il",
                  local_storage_root=str(tmp_path / "out"), max_concurrent_bots=1)
+    transcriber, summary_model = FakeTranscriber(), FakeJsonModel()
+    models = ModelRegistry(s, summary_factory=lambda spec, _: summary_model,
+                           transcriber_factory=lambda spec, _: transcriber)
     p = Pipeline(settings=s, store=db.JobStore(":memory:"), launcher=FakeLauncher(tmp_path / "rec"),
-                 transcriber=FakeTranscriber(), summarizer=FakeSummarizer(),
-                 storage=LocalStorage(s.local_storage_root), mailer=FakeMailer(), executor=InlineExecutor())
+                 models=models, storage=LocalStorage(s.local_storage_root), mailer=FakeMailer(),
+                 executor=InlineExecutor())
+    p.fake_transcriber, p.fake_summary_model = transcriber, summary_model
     app = create_app(pipeline=p, settings=s, start_poller=False)
     with TestClient(app) as client:
         yield client, p, tmp_path
@@ -134,9 +139,9 @@ def test_full_flow(env):
     p.tick()
     final = client.get(f"/api/jobs/{job['id']}").json()
     assert final["status"] == "completed", final["error"]
-    assert p.transcriber.calls[0][1] == "he"
-    # the transcript sent to Claude is split by speaker using the bot's speaking timeline
-    text = p.summarizer.calls[0][0]
+    assert p.fake_transcriber.calls[0][1] == "he"
+    # the transcript sent to the summary model is split by speaker using the bot's speaking timeline
+    text = p.fake_summary_model.calls[0][1]
     assert "דנה כהן: שלום לכולם. נתחיל" in text and "יוסי לוי: אני אכין מצגת" in text
 
     folder = tmp / "out" / "הנהלה" / "2026"

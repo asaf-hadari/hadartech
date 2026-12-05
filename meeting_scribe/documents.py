@@ -22,6 +22,7 @@ LABELS = {
         "decisions": "החלטות", "actions": "משימות לביצוע", "task": "משימה",
         "owner": "אחראי", "due": "מועד", "notes": "הערות", "open": "שאלות פתוחות",
         "next": "צעדים הבאים", "transcript": "תמלול ישיבה", "none": "אין",
+        "models": "תומלל באמצעות {t} · סוכם באמצעות {s} · סיכום אוטומטי – מומלץ לעבור עליו",
     },
     "en": {
         "summary": "Meeting Summary", "date": "Date", "participants": "Participants",
@@ -29,6 +30,7 @@ LABELS = {
         "decisions": "Decisions", "actions": "Action items", "task": "Task",
         "owner": "Owner", "due": "Due", "notes": "Notes", "open": "Open questions",
         "next": "Next steps", "transcript": "Meeting Transcript", "none": "None",
+        "models": "Transcribed with {t} · summarized with {s} · automatic summary – please review",
     },
 }
 
@@ -125,6 +127,11 @@ def summary_docx(summary: dict, *, job: dict, participants: list[str], meeting_d
     if summary.get("next_steps"):
         doc.add_heading(L["next"], 1)
         doc.add_paragraph(summary["next_steps"])
+
+    if job.get("transcription_engine") or job.get("summary_model"):
+        note = doc.add_paragraph(L["models"].format(t=job.get("transcription_engine") or "-",
+                                                    s=job.get("summary_model") or "-"))
+        note.runs[0].font.size = Pt(8)
     return _save(doc, lang in RTL_LANGS)
 
 

@@ -10,19 +10,17 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
-import anthropic
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, EmailStr, field_validator
 
 from . import db
 from .config import Settings, get_settings
-from .asr import WhisperTranscriber
 from .launcher import BotLauncher
 from .mailer import Mailer
 from .pipeline import Pipeline
+from .providers import ModelChoiceError, ModelRegistry
 from .storage import StorageError, make_storage
-from .summarizer import Summarizer
 
 log = logging.getLogger("meeting_scribe")
 STATIC = Path(__file__).parent / "static"
@@ -36,9 +34,7 @@ def build_pipeline(s: Settings) -> Pipeline:
         settings=s,
         store=db.JobStore(s.database_path),
         launcher=BotLauncher(s.recordings_dir),
-        transcriber=WhisperTranscriber(s.whisper_model, s.whisper_device, s.whisper_compute_type),
-        summarizer=Summarizer(anthropic.Anthropic(api_key=s.anthropic_api_key or None),
-                              s.claude_model, s.claude_effort, s.output_language),
+        models=ModelRegistry(s),
         storage=make_storage(s),
         mailer=Mailer(s),
     )
@@ -51,6 +47,8 @@ class JobRequest(BaseModel):
     title: str = ""
     requester_name: str = ""
     join_at: datetime | None = None  # empty = join now
+    transcription_engine: str | None = None  # e.g. "whisper:ivrit-ai/whisper-large-v3-turbo-ct2"; empty = default
+    summary_model: str | None = None         # e.g. "bedrock:anthropic.claude-opus-5-5"; empty = default
 
     @field_validator("meeting_url")
     @classmethod
@@ -64,7 +62,8 @@ class JobRequest(BaseModel):
 
 def public_job(job: dict) -> dict:
     out = {k: job[k] for k in ("id", "created_at", "updated_at", "meeting_url", "title", "requester_name",
-                               "requester_email", "folder", "join_at", "status", "folder_link", "error")}
+                               "requester_email", "folder", "join_at", "status", "folder_link", "error",
+                               "transcription_engine", "summary_model")}
     out["summary"] = json.loads(job["summary_json"]) if job.get("summary_json") else None
     return out
 
@@ -116,12 +115,23 @@ def create_app(pipeline: Pipeline | None = None, settings: Settings | None = Non
         except StorageError as e:
             raise HTTPException(422, str(e)) from e
 
+        try:
+            engine = p.models.resolve("transcription", req.transcription_engine)
+            model = p.models.resolve("summary", req.summary_model)
+        except ModelChoiceError as e:
+            raise HTTPException(422, str(e)) from e
+
         join_at = None
         if req.join_at and req.join_at > datetime.now(timezone.utc if req.join_at.tzinfo else None):
             join_at = req.join_at.astimezone(timezone.utc).isoformat()
         job = p.store.create(meeting_url=req.meeting_url, title=req.title, requester_name=req.requester_name,
-                             requester_email=str(req.requester_email), folder=folder, join_at=join_at)
+                             requester_email=str(req.requester_email), folder=folder, join_at=join_at,
+                             transcription_engine=engine, summary_model=model)
         return public_job(p.store.get(job["id"]))
+
+    @app.get("/api/options")
+    def options(request: Request):
+        return P(request).models.options()
 
     @app.get("/api/jobs")
     def list_jobs(request: Request):

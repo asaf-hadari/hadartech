@@ -16,7 +16,8 @@
   .full { grid-column: 1 / -1; }
   label { display:block; font-weight:600; font-size:14px; margin-bottom:6px; }
   .hint { font-weight:400; color:var(--muted); font-size:12px; }
-  input { width:100%; padding:10px 12px; border:1px solid var(--line); border-radius:8px; font-size:15px; font-family:inherit; }
+  input, select { width:100%; padding:10px 12px; border:1px solid var(--line); border-radius:8px; font-size:15px; font-family:inherit; }
+  select { background:#fff; }
   input:focus { outline:2px solid var(--accent); outline-offset:-1px; }
   input[type=url], input[type=email] { direction:ltr; text-align:right; }
   button { background:var(--accent); color:#fff; border:0; border-radius:8px; padding:11px 22px; font-size:15px; font-weight:600; cursor:pointer; }
@@ -60,6 +61,14 @@
         <label for="requester_email">מייל לקבלת הסיכום</label>
         <input id="requester_email" name="requester_email" type="email" required>
       </div>
+      <div class="model-choice" hidden>
+        <label for="transcription_engine">מודל תמלול</label>
+        <select id="transcription_engine" name="transcription_engine"></select>
+      </div>
+      <div class="model-choice" hidden>
+        <label for="summary_model">מודל סיכום</label>
+        <select id="summary_model" name="summary_model"></select>
+      </div>
       <div class="full">
         <label for="folder">תיקיית יעד ב-Google Drive <span class="hint">הדביקו קישור לתיקיה, או נתיב כמו הנהלה/2026/ישיבות צוות</span></label>
         <input id="folder" name="folder" required placeholder="https://drive.google.com/drive/folders/...">
@@ -87,6 +96,7 @@ $("f").addEventListener("submit", async e => {
   e.preventDefault();
   const data = Object.fromEntries(new FormData(e.target));
   if (data.join_at) data.join_at = new Date(data.join_at).toISOString(); else delete data.join_at;
+  for (const k of ["transcription_engine", "summary_model"]) if (!data[k]) delete data[k];
   localStorage.setItem("email", data.requester_email); localStorage.setItem("name", data.requester_name);
   $("submit").disabled = true; $("msg").textContent = "";
   try {
@@ -115,7 +125,15 @@ async function load() {
     <td>${j.folder_link ? `<a href="${esc(j.folder_link)}" target="_blank" rel="noopener">לתיקיה</a> · ${j.summary?.action_items?.length ?? 0} משימות` : esc(j.error || "")}</td>
   </tr>`).join("") : `<tr><td colspan="4">אין הזמנות עדיין</td></tr>`;
 }
-load(); setInterval(load, 15000);
+async function loadOptions() {
+  const o = await (await fetch("/api/options")).json();
+  if (!o.requester_can_choose) return;
+  for (const [id, list] of [["transcription_engine", o.transcription], ["summary_model", o.summary]]) {
+    $(id).innerHTML = list.map(m => `<option value="${esc(m.id)}">${esc(m.label)}</option>`).join("");
+    if (list.length > 1) $(id).parentElement.hidden = false;
+  }
+}
+loadOptions(); load(); setInterval(load, 15000);
 </script>
 </body>
 </html>

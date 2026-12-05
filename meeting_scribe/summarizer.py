@@ -1,9 +1,5 @@
-"""Meeting summary + action items with Claude (structured JSON output)."""
+"""Meeting summary + action items – with whichever text model the organization chose."""
 from __future__ import annotations
-
-import json
-
-import anthropic
 
 LANG_NAMES = {"he": "Hebrew", "en": "English", "ar": "Arabic", "ru": "Russian"}
 
@@ -16,10 +12,7 @@ SUMMARY_SCHEMA = {
             "type": "array",
             "items": {
                 "type": "object",
-                "properties": {
-                    "topic": {"type": "string"},
-                    "summary": {"type": "string"},
-                },
+                "properties": {"topic": {"type": "string"}, "summary": {"type": "string"}},
                 "required": ["topic", "summary"],
                 "additionalProperties": False,
             },
@@ -56,48 +49,28 @@ Write everything in {language}. Be faithful to the transcript: do not invent dec
 Automatic transcription may contain errors; infer the intended meaning where it is obvious,
 and do not quote garbled text."""
 
+_DEFAULTS = {"title": "", "executive_summary": "", "topics": [], "decisions": [], "action_items": [],
+             "open_questions": [], "next_steps": ""}
 
-class SummaryError(RuntimeError):
-    pass
+
+def normalize(summary: dict) -> dict:
+    """Models without strict schema support may omit fields – fill them so documents never break."""
+    out = {k: summary.get(k, v) for k, v in _DEFAULTS.items()}
+    out["action_items"] = [{"task": str(a.get("task", "")), "owner": str(a.get("owner", "") or ""),
+                            "due": str(a.get("due", "") or ""), "notes": str(a.get("notes", "") or "")}
+                           for a in out["action_items"] if isinstance(a, dict)]
+    out["topics"] = [t for t in out["topics"] if isinstance(t, dict) and "topic" in t and "summary" in t]
+    return out
 
 
 class Summarizer:
-    def __init__(self, client: anthropic.Anthropic, model: str, effort: str, language: str = "he"):
-        self._client = client
-        self._model = model
-        self._effort = effort
-        self._language = LANG_NAMES.get(language, language)
+    def __init__(self, model, language: str = "he"):
+        self.model = model  # .generate_json(system, user, schema) -> dict
+        self.language = LANG_NAMES.get(language, language)
 
     def summarize(self, transcript_text: str, *, meeting_title: str, participants: list[str],
                   meeting_date: str) -> dict:
-        user = (
-            f"Meeting: {meeting_title or '(untitled)'}\nDate: {meeting_date}\n"
-            f"Participants: {', '.join(participants)}\n\n"
-            f"<transcript>\n{transcript_text}\n</transcript>"
-        )
-        # Streaming: transcripts of long meetings are large and the answer can be long.
-        with self._client.beta.messages.stream(
-            model=self._model,
-            max_tokens=32000,
-            system=SYSTEM.format(language=self._language),
-            messages=[{"role": "user", "content": user}],
-            output_config={
-                "effort": self._effort,
-                "format": {"type": "json_schema", "schema": SUMMARY_SCHEMA},
-            },
-            # If the request is declined by a safety classifier, let the API retry it on
-            # a suitable fallback model instead of failing the job.
-            betas=["server-side-fallback-2026-07-01"],
-            fallbacks="default",
-        ) as stream:
-            message = stream.get_final_message()
-
-        if message.stop_reason == "refusal":
-            raise SummaryError("Claude declined to summarize this transcript")
-        if message.stop_reason == "max_tokens":
-            raise SummaryError("Summary was cut off (max_tokens)")
-        text = next((b.text for b in message.content if b.type == "text"), "")
-        try:
-            return json.loads(text)
-        except json.JSONDecodeError as e:
-            raise SummaryError(f"Invalid JSON from model: {e}") from e
+        user = (f"Meeting: {meeting_title or '(untitled)'}\nDate: {meeting_date}\n"
+                f"Participants: {', '.join(participants)}\n\n"
+                f"<transcript>\n{transcript_text}\n</transcript>")
+        return normalize(self.model.generate_json(SYSTEM.format(language=self.language), user, SUMMARY_SCHEMA))

@@ -15,4 +15,4 @@ Our team of experts is dedicated to providing innovative solutions tailored to m
 
 ## Projects
 
-- [Meeting Scribe](MEETING_SCRIBE.md) – an in-house bot that joins Google Meet meetings, transcribes them by speaker (Hebrew Whisper), summarizes decisions and action items with Claude, saves the files to a chosen folder and emails the requester.
+- [Meeting Scribe](MEETING_SCRIBE.md) – an in-house bot that joins Google Meet meetings, transcribes them by speaker and summarizes decisions and action items with models the organization chooses (local Whisper, Claude, Amazon Bedrock, Gemini on Vertex AI), saves the files to a chosen folder and emails the requester.
