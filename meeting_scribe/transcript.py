@@ -1,4 +1,4 @@
-"""Turn a Recall transcript (word-level, per participant) into speaker turns."""
+"""Turn word-level, speaker-labeled segments into speaker turns."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -20,7 +20,7 @@ def _ts(word: dict, key: str) -> float:
 
 
 def parse_transcript(segments: list[dict], merge_gap: float = 2.0) -> list[Turn]:
-    """Each Recall segment: {"participant": {"name": ...}, "words": [{"text", "start_timestamp", "end_timestamp"}]}.
+    """Each segment: {"participant": {"name": ...}, "words": [{"text", "start_timestamp", "end_timestamp"}]}.
 
     Consecutive segments of the same speaker separated by < merge_gap seconds are merged.
     """

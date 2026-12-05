@@ -1,38 +1,42 @@
-"""FastAPI app: order form, job API, Recall webhook receiver, fallback poller."""
+"""FastAPI app: order form, job API, and the scheduler that launches meeting bots."""
 from __future__ import annotations
 
 import asyncio
 import json
 import logging
+import re
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
 import anthropic
-from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, EmailStr, field_validator
 
 from . import db
 from .config import Settings, get_settings
+from .asr import WhisperTranscriber
+from .launcher import BotLauncher
 from .mailer import Mailer
 from .pipeline import Pipeline
-from .recall import RecallClient, verify_webhook
 from .storage import StorageError, make_storage
 from .summarizer import Summarizer
 
 log = logging.getLogger("meeting_scribe")
 STATIC = Path(__file__).parent / "static"
 
-MEETING_HOSTS = ("zoom.us", "zoom.com", "teams.microsoft.com", "teams.live.com", "meet.google.com", "webex.com")
+MEETING_HOSTS = ("meet.google.com",)
+MEET_CODE = re.compile(r"^/[a-z]{3}-[a-z]{4}-[a-z]{3}$|^/lookup/[A-Za-z0-9_-]+$|^/_meet/")
 
 
 def build_pipeline(s: Settings) -> Pipeline:
     return Pipeline(
         settings=s,
         store=db.JobStore(s.database_path),
-        recall=RecallClient(s.recall_api_key, s.recall_base_url),
+        launcher=BotLauncher(s.recordings_dir),
+        transcriber=WhisperTranscriber(s.whisper_model, s.whisper_device, s.whisper_compute_type),
         summarizer=Summarizer(anthropic.Anthropic(api_key=s.anthropic_api_key or None),
                               s.claude_model, s.claude_effort, s.output_language),
         storage=make_storage(s),
@@ -53,8 +57,8 @@ class JobRequest(BaseModel):
     def _meeting_url(cls, v: str) -> str:
         u = urlparse(v.strip())
         host = (u.hostname or "").lower()
-        if u.scheme != "https" or not any(host == h or host.endswith("." + h) for h in MEETING_HOSTS):
-            raise ValueError("קישור לא נתמך – יש להזין קישור Zoom / Teams / Google Meet / Webex")
+        if u.scheme != "https" or host not in MEETING_HOSTS or not MEET_CODE.match(u.path):
+            raise ValueError("יש להזין קישור לישיבת Google Meet, למשל https://meet.google.com/abc-defg-hij")
         return v.strip()
 
 
@@ -73,12 +77,17 @@ def create_app(pipeline: Pipeline | None = None, settings: Settings | None = Non
     async def lifespan(app: FastAPI):
         app.state.pipeline = pipeline or build_pipeline(settings)
         task = None
-        if start_poller and settings.poll_interval_seconds > 0:
-            async def poll_loop():
+        if start_poller:
+            app.state.pipeline.resume()
+
+            async def scheduler_loop():
                 while True:
-                    await asyncio.sleep(settings.poll_interval_seconds)
-                    await asyncio.to_thread(app.state.pipeline.poll_once)
-            task = asyncio.create_task(poll_loop())
+                    try:
+                        await asyncio.to_thread(app.state.pipeline.tick)
+                    except Exception:  # noqa: BLE001
+                        log.exception("scheduler tick failed")
+                    await asyncio.sleep(settings.scheduler_interval_seconds)
+            task = asyncio.create_task(scheduler_loop())
         yield
         if task:
             task.cancel()
@@ -112,13 +121,6 @@ def create_app(pipeline: Pipeline | None = None, settings: Settings | None = Non
             join_at = req.join_at.astimezone(timezone.utc).isoformat()
         job = p.store.create(meeting_url=req.meeting_url, title=req.title, requester_name=req.requester_name,
                              requester_email=str(req.requester_email), folder=folder, join_at=join_at)
-        try:
-            bot = p.recall.create_bot(req.meeting_url, bot_name=settings.bot_name, join_at=join_at,
-                                      metadata={"job_id": job["id"]})
-        except Exception as e:  # noqa: BLE001
-            p.store.update(job["id"], status=db.FAILED, error=f"יצירת הבוט נכשלה: {e}")
-            raise HTTPException(502, "לא ניתן לשלוח את הבוט לישיבה כרגע") from e
-        p.store.update(job["id"], bot_id=bot["id"])
         return public_job(p.store.get(job["id"]))
 
     @app.get("/api/jobs")
@@ -140,33 +142,8 @@ def create_app(pipeline: Pipeline | None = None, settings: Settings | None = Non
             raise HTTPException(404)
         if job["status"] not in (db.SCHEDULED, db.IN_CALL):
             raise HTTPException(409, "לא ניתן לבטל בשלב זה")
-        if job["status"] == db.SCHEDULED:
-            p.recall.delete_bot(job["bot_id"])
-            p.store.update(job_id, status=db.FAILED, error="בוטל על ידי המשתמש")
-        else:
-            p.recall.leave_call(job["bot_id"])  # bot leaves; transcript still produced
+        p.cancel(job)
         return public_job(p.store.get(job_id))
-
-    @app.post("/webhooks/recall")
-    async def recall_webhook(request: Request, background: BackgroundTasks):
-        body = await request.body()
-        if settings.recall_webhook_secret and not verify_webhook(
-                settings.recall_webhook_secret, dict(request.headers), body):
-            raise HTTPException(401, "bad signature")
-        evt = json.loads(body)
-        event, data = evt.get("event", ""), evt.get("data") or {}
-        p = P(request)
-        if event.startswith("bot."):
-            bot_id = (data.get("bot") or {}).get("id")
-            code = (data.get("data") or {}).get("code") or event.removeprefix("bot.")
-            sub = (data.get("data") or {}).get("sub_code")
-            if bot_id:
-                background.add_task(p.on_bot_status, bot_id, code, sub)
-        elif event.startswith("transcript."):
-            tid = (data.get("transcript") or {}).get("id")
-            if tid:
-                background.add_task(p.on_transcript_status, tid, event.removeprefix("transcript."))
-        return {"ok": True}
 
     return app
 

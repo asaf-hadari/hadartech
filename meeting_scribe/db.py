@@ -9,13 +9,12 @@ from pathlib import Path
 from typing import Any
 
 # Job lifecycle
-SCHEDULED = "scheduled"          # bot created, waiting for the meeting
-IN_CALL = "in_call"              # bot is in the meeting and recording
-TRANSCRIBING = "transcribing"    # meeting ended, transcript being produced
+SCHEDULED = "scheduled"          # waiting for the meeting's start time
+IN_CALL = "in_call"              # bot process running: joining / in the meeting, recording
+TRANSCRIBING = "transcribing"    # meeting ended, speech-to-text running
 PROCESSING = "processing"        # summarizing, saving files, emailing
 COMPLETED = "completed"
 FAILED = "failed"
-ACTIVE_STATES = (SCHEDULED, IN_CALL, TRANSCRIBING)
 
 _COLUMNS = (
     "id", "created_at", "updated_at", "meeting_url", "title", "requester_name",
@@ -103,7 +102,8 @@ class JobStore:
         rows = self._conn.execute("SELECT * FROM jobs ORDER BY created_at DESC LIMIT ?", (limit,))
         return [dict(r) for r in rows]
 
-    def active(self) -> list[dict]:
-        q = ",".join("?" * len(ACTIVE_STATES))
-        rows = self._conn.execute(f"SELECT * FROM jobs WHERE status IN ({q})", ACTIVE_STATES)
+    def by_status(self, *states: str) -> list[dict]:
+        q = ",".join("?" * len(states))
+        rows = self._conn.execute(
+            f"SELECT * FROM jobs WHERE status IN ({q}) ORDER BY COALESCE(join_at, created_at)", states)
         return [dict(r) for r in rows]

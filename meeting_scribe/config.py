@@ -8,18 +8,33 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     # --- General -----------------------------------------------------------
-    public_base_url: str = "http://localhost:8000"  # used to build the webhook URL
     database_path: str = "data/meeting_scribe.db"
     allowed_email_domains: str = ""  # e.g. "hadartech.co.il,example.com" – empty = any
-    poll_interval_seconds: int = 60  # fallback polling when webhooks are not reachable
+    scheduler_interval_seconds: int = 10  # how often to start due bots / collect finished ones
     output_language: str = "he"  # language of the summary / documents
 
-    # --- Recall.ai (meeting bot) ---------------------------------------------
-    recall_api_key: str = ""
-    recall_region: str = "us-west-2"  # us-west-2 | us-east-1 | eu-central-1 | ap-northeast-1
-    recall_webhook_secret: str = ""  # "whsec_..." from the Recall dashboard (Svix)
+    # --- Meeting bot (Google Meet, runs on this server) --------------------------
     bot_name: str = "מתמלל ישיבות"
+    bot_profile_dir: str = ""        # Chrome profile signed into the bot's Google account (bot/login.py)
+    chrome_executable: str = ""      # e.g. /usr/bin/google-chrome; empty = Playwright's Chromium
+    max_concurrent_bots: int = 2     # each bot ≈ 1 CPU core + 1 GB RAM
+    bot_lobby_timeout: float = 600   # seconds waiting to be admitted
+    bot_wait_for_others: float = 900  # seconds in an empty call before giving up
+    bot_alone_timeout: float = 90    # leave this long after the last participant left
+    bot_max_duration: float = 4 * 3600
+    bot_announce_text: str = "שלום, אני בוט התמלול. הישיבה מוקלטת ומתומללת לצורך סיכום."
+    meet_speaking_selector: str = ""  # override MeetSelectors.speaking after calibration
+    meet_tile_name_selector: str = ""
+    recordings_dir: str = "data/recordings"
+    keep_audio: bool = False         # delete the recording after a successful run
+    save_audio_to_folder: bool = False  # also upload audio.flac next to the transcript
+
+    # --- Speech-to-text (faster-whisper, on this server) ------------------------------
     transcription_language: str = "he"
+    whisper_model: str = "ivrit-ai/whisper-large-v3-turbo-ct2"
+    whisper_device: str = "auto"     # cuda | cpu | auto
+    whisper_compute_type: str = "default"  # e.g. float16 on GPU, int8 on CPU
+    speaker_lag_seconds: float = 0.3  # Meet's speaking indicator lags the audio
 
     # --- Claude (summary) ------------------------------------------------------
     anthropic_api_key: str = ""
@@ -54,10 +69,6 @@ class Settings(BaseSettings):
     smtp_username: str = ""
     smtp_password: str = ""
     smtp_starttls: bool = True
-
-    @property
-    def recall_base_url(self) -> str:
-        return f"https://{self.recall_region}.recall.ai/api/v1"
 
     @property
     def allowed_domains(self) -> list[str]:

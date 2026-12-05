@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Fake Meet</title></head>
+<body>
+<!-- Minimal imitation of Google Meet's join flow and call screen, for testing the bot. -->
+<div id="prejoin">
+  <input aria-label="Your name" placeholder="Your name">
+  <div role="button" aria-label="Turn off microphone (ctrl + d)" onclick="this.dataset.off=1">mic</div>
+  <div role="button" aria-label="Turn off camera (ctrl + e)" onclick="this.dataset.off=1">cam</div>
+  <button id="join">Ask to join</button>
+</div>
+<div id="lobby" hidden>Asking to be let in…</div>
+<div id="call" hidden>
+  <div id="tiles"></div>
+  <button aria-label="Chat with everyone" onclick="document.getElementById('chat').hidden=false">chat</button>
+  <div id="chat" hidden><textarea aria-label="Send a message to everyone"></textarea></div>
+  <button aria-label="Leave call" id="leave">leave</button>
+</div>
+<div id="left" hidden>You left the meeting</div>
+<script>
+const params = new URLSearchParams(location.search);
+const $ = id => document.getElementById(id);
+function tile(id, name) {
+  const t = document.createElement("div");
+  t.dataset.participantId = id;
+  t.innerHTML = `<span class="notranslate">${name}</span><div class="ind gjg47c"></div>`;
+  $("tiles").appendChild(t); return t;
+}
+function speak(t, on) { t.querySelector(".ind").className = on ? "ind Oaajhc" : "ind gjg47c"; }
+let ctx;
+function tone(freq, start, dur) {            // audible "speech" so the recording is not silent
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  o.frequency.value = freq; g.gain.value = 0.3; o.connect(g).connect(ctx.destination);
+  o.start(ctx.currentTime + start); o.stop(ctx.currentTime + start + dur);
+}
+$("join").onclick = () => {
+  fetch("/event", {method: "POST", body: JSON.stringify({name: document.querySelector("input").value,
+    mic_off: !!document.querySelector('[aria-label^="Turn off microphone"]').dataset.off,
+    cam_off: !!document.querySelector('[aria-label^="Turn off camera"]').dataset.off})});
+  $("prejoin").hidden = true; $("lobby").hidden = false;
+  setTimeout(admitted, 1500);
+};
+function admitted() {
+  $("lobby").hidden = true; $("call").hidden = false;
+  tile("self", document.querySelector("input").value + " (You)");
+  const dana = tile("p1", "דנה כהן"), yossi = tile("p2", "יוסי לוי");
+  ctx = new AudioContext();
+  // Dana speaks 1–3 s, Yossi 4–6 s (from admission); both leave at 8 s.
+  tone(440, 1, 2); tone(660, 4, 2);
+  setTimeout(() => speak(dana, true), 1000);  setTimeout(() => speak(dana, false), 3000);
+  setTimeout(() => speak(yossi, true), 4000); setTimeout(() => speak(yossi, false), 6000);
+  if (params.get("stay") !== "1") setTimeout(() => { dana.remove(); yossi.remove(); }, 8000);
+}
+$("leave").onclick = () => { $("call").hidden = true; $("left").hidden = false; };
+document.addEventListener("keydown", e => {
+  if (e.key === "Enter" && e.target.tagName === "TEXTAREA")
+    fetch("/event", {method: "POST", body: JSON.stringify({chat: e.target.value})});
+});
+</script>
+</body></html>

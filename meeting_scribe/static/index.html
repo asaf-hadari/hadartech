@@ -41,7 +41,7 @@
   <section class="card">
     <form id="f" class="grid">
       <div class="full">
-        <label for="meeting_url">קישור לישיבה <span class="hint">Google Meet (נתמכים גם Zoom / Teams / Webex)</span></label>
+        <label for="meeting_url">קישור לישיבה <span class="hint">Google Meet</span></label>
         <input id="meeting_url" name="meeting_url" type="url" required placeholder="https://meet.google.com/abc-defg-hij">
       </div>
       <div>
@@ -77,7 +77,7 @@
   </section>
 </main>
 <script>
-const STATUS = { scheduled:"ממתין לישיבה", in_call:"בישיבה – מקליט", transcribing:"מתמלל", processing:"מסכם ושומר", completed:"הושלם", failed:"נכשל" };
+const STATUS = { scheduled:"ממתין לישיבה", in_call:"מצטרף / מקליט", transcribing:"מתמלל", processing:"מסכם ושומר", completed:"הושלם", failed:"נכשל" };
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const $ = id => document.getElementById(id);
 $("requester_email").value = localStorage.getItem("email") || "";
