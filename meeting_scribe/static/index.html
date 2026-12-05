@@ -103,7 +103,9 @@ $("f").addEventListener("submit", async e => {
     const r = await fetch("/api/jobs", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(data) });
     const j = await r.json();
     if (!r.ok) throw new Error(Array.isArray(j.detail) ? j.detail.map(d => d.msg.replace(/^Value error, /, "")).join(" · ") : j.detail);
-    $("msg").className = "okm"; $("msg").textContent = "הבוט נשלח. בסיום הישיבה יישלח סיכום למייל " + data.requester_email;
+    $("msg").className = j.notice && !j.merged ? "err" : "okm";
+    $("msg").textContent = j.merged ? j.notice
+      : "ההזמנה נקלטה. בסיום הישיבה יישלח סיכום למייל " + data.requester_email + (j.notice ? ". " + j.notice : "");
     $("meeting_url").value = ""; $("title").value = ""; $("join_at").value = "";
     load();
   } catch (err) { $("msg").className = "err"; $("msg").textContent = err.message || "שגיאה"; }
@@ -111,15 +113,17 @@ $("f").addEventListener("submit", async e => {
 });
 
 async function cancel(id) {
-  if (!confirm("לבטל/להוציא את הבוט מהישיבה?")) return;
-  await fetch(`/api/jobs/${id}/cancel`, { method:"POST" }); load();
+  if (!confirm("לבטל את ההזמנה שלך?")) return;
+  await fetch(`/api/jobs/${id}/cancel`, { method:"POST", headers:{"Content-Type":"application/json"},
+    body: JSON.stringify({ email: localStorage.getItem("email") || null }) });
+  load();
 }
 
 async function load() {
   const jobs = await (await fetch("/api/jobs")).json();
   $("jobs").innerHTML = jobs.length ? jobs.map(j => `<tr>
     <td><b>${esc(j.summary?.title || j.title || "ללא נושא")}</b><br><small>${esc((j.join_at || j.created_at).slice(0,16).replace("T"," "))}</small></td>
-    <td>${esc(j.requester_name || j.requester_email)}</td>
+    <td>${(j.subscribers || [{name: j.requester_name, email: j.requester_email}]).map(x => esc(x.name || x.email)).join("<br>")}</td>
     <td><span class="pill s-${j.status}">${STATUS[j.status] || j.status}</span>
         ${["scheduled","in_call"].includes(j.status) ? `<br><button class="link" onclick="cancel('${j.id}')">ביטול</button>` : ""}</td>
     <td>${j.folder_link ? `<a href="${esc(j.folder_link)}" target="_blank" rel="noopener">לתיקיה</a> · ${j.summary?.action_items?.length ?? 0} משימות` : esc(j.error || "")}</td>

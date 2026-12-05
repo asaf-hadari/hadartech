@@ -15,8 +15,8 @@ class Storage(Protocol):
     def validate_folder(self, folder: str) -> str:
         """Normalize/validate a requester-supplied folder; raise StorageError if not allowed."""
 
-    def save(self, folder: str, files: list[OutputFile], requester_email: str | None = None) -> str:
-        """Save files into folder (creating it) and return a link to the folder."""
+    def save(self, folder: str, files: list[OutputFile], share_with: list[str] = ()) -> str:
+        """Save files into folder (creating it), give share_with access, return a link to the folder."""
 
 
 def clean_relative(folder: str) -> list[str]:

@@ -158,13 +158,15 @@ def test_full_flow(env):
 def test_scheduled_in_future_and_concurrency_limit(env):
     client, p, _ = env
     later = new_job(client, join_at="2099-01-01T10:00:00Z").json()
-    a = new_job(client).json()
-    b = new_job(client).json()
+    a = new_job(client, meeting_url="https://meet.google.com/aaa-aaaa-aaa").json()
+    b = new_job(client, meeting_url="https://meet.google.com/bbb-bbbb-bbb").json()
+    assert "עלול להצטרף באיחור" in b["notice"]  # capacity (1 bot) already taken at this time
     p.tick()
     assert [j for j, _ in p.launcher.started] == [a["id"]]  # limit 1, future job not started
     p.launcher.finish(a["id"])
     p.tick()
     assert [j for j, _ in p.launcher.started] == [a["id"], b["id"]]
+    assert "notice" not in later or not later["notice"]
     assert p.store.get(later["id"])["status"] == "scheduled"
 
 
@@ -222,3 +224,58 @@ def test_local_storage_link_base(tmp_path):
     assert s.save("a/b", [OutputFile("x.txt", b"hi", "text/plain")]) == "\\\\fileserver\\meetings\\a\\b"
     with pytest.raises(StorageError):
         s.validate_folder("a/../../b")
+
+
+def test_same_meeting_ordered_by_several_people_gets_one_bot(env):
+    client, p, tmp = env
+    first = new_job(client, join_at="2099-01-01T10:00:00Z").json()
+    # Yossi orders the same meeting (other link form, slightly earlier, own folder and model choice)
+    second = new_job(client, meeting_url=MEET.upper().replace("HTTPS://MEET.GOOGLE.COM", "https://meet.google.com") + "?authuser=1",
+                     requester_email="yossi@org.co.il", requester_name="יוסי", folder="פיתוח",
+                     join_at="2099-01-01T09:55:00Z").json()
+    assert second["merged"] and second["id"] == first["id"]
+    assert [x["email"] for x in second["subscribers"]] == ["dana@org.co.il", "yossi@org.co.il"]
+    assert second["join_at"].startswith("2099-01-01T09:55")  # earliest requested time wins
+    # Dana orders again -> no duplicate subscriber
+    assert len(new_job(client, join_at="2099-01-01T10:00:00Z").json()["subscribers"]) == 2
+    # Same link next week = a different meeting (recurring links)
+    assert not new_job(client, join_at="2099-01-08T10:00:00Z").json()["merged"]
+
+    p.store.update(first["id"], join_at=None)
+    p.tick()
+    assert len(p.launcher.started) == 1  # one bot only
+    p.launcher.finish(first["id"])
+    p.tick()
+    job = client.get(f"/api/jobs/{first['id']}").json()
+    assert job["status"] == "completed"
+    assert len(p.fake_summary_model.calls) == 1  # one summary
+    # files in both requested folders, one email each with its own folder link
+    assert len(list((tmp / "out" / "הנהלה" / "2026").iterdir())) == 4
+    assert len(list((tmp / "out" / "פיתוח").iterdir())) == 4
+    mails = {m["to"]: m for m in p.mailer.sent}
+    assert set(mails) == {"dana@org.co.il", "yossi@org.co.il"}
+    links = {x["email"]: x["folder_link"] for x in p.store.subscribers(first["id"])}
+    assert links["dana@org.co.il"] != links["yossi@org.co.il"]
+    for email, mail in mails.items():
+        assert links[email] in mail["html"]  # each person gets the link to the folder they chose
+
+
+def test_subscriber_cancel_only_removes_them(env):
+    client, p, _ = env
+    job = new_job(client).json()
+    new_job(client, requester_email="yossi@org.co.il")
+    r = client.post(f"/api/jobs/{job['id']}/cancel", json={"email": "yossi@org.co.il"}).json()
+    assert r["result"] == "unsubscribed" and r["status"] == "scheduled"
+    assert [x["email"] for x in r["subscribers"]] == ["dana@org.co.il"]
+    r = client.post(f"/api/jobs/{job['id']}/cancel", json={"email": "dana@org.co.il"}).json()
+    assert r["result"] == "cancelled" and r["status"] == "failed"  # last one -> bot cancelled
+
+
+def test_failure_emails_every_subscriber(env):
+    client, p, _ = env
+    job = new_job(client).json()
+    new_job(client, requester_email="yossi@org.co.il")
+    p.tick()
+    p.launcher.results[job["id"]] = {"ok": False, "reason": "not admitted (lobby timeout)"}
+    p.tick()
+    assert {m["to"] for m in p.mailer.sent} == {"dana@org.co.il", "yossi@org.co.il"}

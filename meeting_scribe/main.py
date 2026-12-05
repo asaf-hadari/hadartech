@@ -6,7 +6,7 @@ import json
 import logging
 import re
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -26,7 +26,7 @@ log = logging.getLogger("meeting_scribe")
 STATIC = Path(__file__).parent / "static"
 
 MEETING_HOSTS = ("meet.google.com",)
-MEET_CODE = re.compile(r"^/[a-z]{3}-[a-z]{4}-[a-z]{3}$|^/lookup/[A-Za-z0-9_-]+$|^/_meet/")
+MEET_CODE = re.compile(r"^/[a-z]{3}-[a-z]{4}-[a-z]{3}$|^/lookup/[A-Za-z0-9_-]+$|^/_meet/", re.I)
 
 
 def build_pipeline(s: Settings) -> Pipeline:
@@ -60,11 +60,30 @@ class JobRequest(BaseModel):
         return v.strip()
 
 
-def public_job(job: dict) -> dict:
+MERGE_WINDOW = timedelta(hours=3)  # same link within this window = the same meeting (links recur weekly)
+CAPACITY_WINDOW = timedelta(hours=1)
+
+
+def meeting_key(url: str) -> str:
+    """meet.google.com/ABC-defg-hij?authuser=1 -> abc-defg-hij"""
+    return urlparse(url).path.strip("/").lower()
+
+
+def _effective_time(job: dict) -> datetime:
+    return datetime.fromisoformat(job["join_at"] or job["created_at"])
+
+
+class CancelRequest(BaseModel):
+    email: str | None = None  # with several subscribers: remove only this person
+
+
+def public_job(job: dict, store: db.JobStore | None = None) -> dict:
     out = {k: job[k] for k in ("id", "created_at", "updated_at", "meeting_url", "title", "requester_name",
                                "requester_email", "folder", "join_at", "status", "folder_link", "error",
                                "transcription_engine", "summary_model")}
     out["summary"] = json.loads(job["summary_json"]) if job.get("summary_json") else None
+    if store:
+        out["subscribers"] = [{"email": x["email"], "name": x["name"]} for x in store.subscribers(job["id"])]
     return out
 
 
@@ -121,13 +140,42 @@ def create_app(pipeline: Pipeline | None = None, settings: Settings | None = Non
         except ModelChoiceError as e:
             raise HTTPException(422, str(e)) from e
 
+        now = datetime.now(timezone.utc)
         join_at = None
-        if req.join_at and req.join_at > datetime.now(timezone.utc if req.join_at.tzinfo else None):
-            join_at = req.join_at.astimezone(timezone.utc).isoformat()
+        if req.join_at:
+            when = req.join_at if req.join_at.tzinfo else req.join_at.astimezone()
+            if when > now:
+                join_at = when.astimezone(timezone.utc).isoformat()
+        when = datetime.fromisoformat(join_at) if join_at else now
+        key = meeting_key(req.meeting_url)
+        email = str(req.requester_email)
+
+        # Someone already ordered this meeting -> one bot, one summary, one more recipient.
+        same = [j for j in p.store.active_for_meeting(key)
+                if j["status"] == db.IN_CALL or abs(_effective_time(j) - when) <= MERGE_WINDOW]
+        if same:
+            job = min(same, key=lambda j: abs(_effective_time(j) - when))
+            p.store.add_subscriber(job["id"], email, req.requester_name, folder)
+            if job["status"] == db.SCHEDULED and job["join_at"] and (join_at is None or join_at < job["join_at"]):
+                p.store.update(job["id"], join_at=join_at)  # join at the earliest time anyone asked for
+            out = public_job(p.store.get(job["id"]), p.store)
+            out["merged"] = True
+            out["notice"] = "הבוט כבר מוזמן לישיבה הזו – הסיכום יישלח גם אליך ויישמר גם בתיקיה שבחרת"
+            if (job["transcription_engine"], job["summary_model"]) != (engine, model):
+                out["notice"] += " (ייעשה שימוש במודלים שנבחרו בהזמנה הראשונה)"
+            return out
+
+        busy = [j for j in p.store.by_status(db.SCHEDULED, db.IN_CALL)
+                if j["status"] == db.IN_CALL or abs(_effective_time(j) - when) <= CAPACITY_WINDOW]
         job = p.store.create(meeting_url=req.meeting_url, title=req.title, requester_name=req.requester_name,
-                             requester_email=str(req.requester_email), folder=folder, join_at=join_at,
-                             transcription_engine=engine, summary_model=model)
-        return public_job(p.store.get(job["id"]))
+                             requester_email=email, folder=folder, join_at=join_at,
+                             transcription_engine=engine, summary_model=model, meeting_key=key)
+        out = public_job(p.store.get(job["id"]), p.store)
+        out["merged"] = False
+        if len(busy) >= settings.max_concurrent_bots:
+            out["notice"] = (f"שימו לב: בשעה הזו כבר מתוכננות {len(busy)} ישיבות והשרת מוגדר ל-"
+                             f"{settings.max_concurrent_bots} בוטים במקביל – הבוט עלול להצטרף באיחור")
+        return out
 
     @app.get("/api/options")
     def options(request: Request):
@@ -135,25 +183,29 @@ def create_app(pipeline: Pipeline | None = None, settings: Settings | None = Non
 
     @app.get("/api/jobs")
     def list_jobs(request: Request):
-        return [public_job(j) for j in P(request).store.recent()]
+        store = P(request).store
+        return [public_job(j, store) for j in store.recent()]
 
     @app.get("/api/jobs/{job_id}")
     def get_job(job_id: str, request: Request):
-        job = P(request).store.get(job_id)
+        store = P(request).store
+        job = store.get(job_id)
         if not job:
             raise HTTPException(404)
-        return public_job(job)
+        return public_job(job, store)
 
     @app.post("/api/jobs/{job_id}/cancel")
-    def cancel_job(job_id: str, request: Request):
+    def cancel_job(job_id: str, request: Request, body: CancelRequest | None = None):
         p = P(request)
         job = p.store.get(job_id)
         if not job:
             raise HTTPException(404)
         if job["status"] not in (db.SCHEDULED, db.IN_CALL):
             raise HTTPException(409, "לא ניתן לבטל בשלב זה")
-        p.cancel(job)
-        return public_job(p.store.get(job_id))
+        result = p.cancel(job, body.email if body else None)
+        out = public_job(p.store.get(job_id), p.store)
+        out["result"] = result
+        return out
 
     return app
 

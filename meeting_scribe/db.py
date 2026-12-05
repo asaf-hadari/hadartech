@@ -20,6 +20,7 @@ _COLUMNS = (
     "id", "created_at", "updated_at", "meeting_url", "title", "requester_name",
     "requester_email", "folder", "join_at", "status", "bot_id", "recording_id",
     "transcript_id", "folder_link", "error", "summary_json", "transcription_engine", "summary_model",
+    "meeting_key",
 )
 
 
@@ -44,9 +45,14 @@ class JobStore:
                     transcript_id TEXT, folder_link TEXT, error TEXT, summary_json TEXT)"""
             )
             existing = {r[1] for r in c.execute("PRAGMA table_info(jobs)")}
-            for col in ("transcription_engine", "summary_model"):  # added later – migrate old DBs
+            for col in ("transcription_engine", "summary_model", "meeting_key"):  # added later – migrate old DBs
                 if col not in existing:
                     c.execute(f"ALTER TABLE jobs ADD COLUMN {col} TEXT")
+            # Everyone who asked for this meeting's summary (several people may order the same meeting).
+            c.execute(
+                """CREATE TABLE IF NOT EXISTS subscribers (
+                    job_id TEXT NOT NULL, email TEXT NOT NULL, name TEXT, folder TEXT NOT NULL,
+                    folder_link TEXT, created_at TEXT, PRIMARY KEY (job_id, email))""")
 
     @contextmanager
     def _tx(self):
@@ -70,7 +76,40 @@ class JobStore:
                 f"INSERT INTO jobs ({','.join(_COLUMNS)}) VALUES ({','.join('?' * len(_COLUMNS))})",
                 [job[k] for k in _COLUMNS],
             )
+        self.add_subscriber(job["id"], job["requester_email"], job["requester_name"] or "", job["folder"])
         return job
+
+    # -- subscribers -----------------------------------------------------------------------
+    def add_subscriber(self, job_id: str, email: str, name: str, folder: str) -> None:
+        with self._tx() as c:
+            c.execute(
+                """INSERT INTO subscribers (job_id, email, name, folder, created_at) VALUES (?,?,?,?,?)
+                   ON CONFLICT(job_id, email) DO UPDATE SET name=excluded.name, folder=excluded.folder""",
+                (job_id, email.lower(), name, folder, _now()))
+
+    def remove_subscriber(self, job_id: str, email: str) -> bool:
+        with self._tx() as c:
+            c.execute("DELETE FROM subscribers WHERE job_id=? AND email=?", (job_id, email.lower()))
+            return c.rowcount == 1
+
+    def subscribers(self, job_id: str) -> list[dict]:
+        rows = [dict(r) for r in self._conn.execute(
+            "SELECT * FROM subscribers WHERE job_id=? ORDER BY created_at, rowid", (job_id,))]
+        if not rows:  # jobs created before subscribers existed
+            job = self.get(job_id)
+            if job:
+                rows = [{"job_id": job_id, "email": job["requester_email"], "name": job["requester_name"],
+                         "folder": job["folder"], "folder_link": job["folder_link"]}]
+        return rows
+
+    def set_subscriber_link(self, job_id: str, email: str, link: str) -> None:
+        with self._tx() as c:
+            c.execute("UPDATE subscribers SET folder_link=? WHERE job_id=? AND email=?", (link, job_id, email.lower()))
+
+    def active_for_meeting(self, meeting_key: str) -> list[dict]:
+        rows = self._conn.execute(
+            "SELECT * FROM jobs WHERE meeting_key=? AND status IN (?,?)", (meeting_key, SCHEDULED, IN_CALL))
+        return [dict(r) for r in rows]
 
     def update(self, job_id: str, **fields: Any) -> None:
         if "summary_json" in fields and not isinstance(fields["summary_json"], (str, type(None))):

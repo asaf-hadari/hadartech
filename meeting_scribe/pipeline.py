@@ -80,11 +80,16 @@ class Pipeline:
         for job in self.store.by_status(db.TRANSCRIBING):
             self.executor.submit(self.transcribe_and_process, job["id"])
 
-    def cancel(self, job: dict) -> None:
+    def cancel(self, job: dict, email: str | None = None) -> str:
+        """With several subscribers, a subscriber's cancel only removes them; otherwise cancels the bot."""
+        subs = self.store.subscribers(job["id"])
+        if email and len(subs) > 1 and self.store.remove_subscriber(job["id"], email):
+            return "unsubscribed"
         if job["status"] == db.SCHEDULED and self.store.transition(job["id"], (db.SCHEDULED,), db.FAILED):
             self.store.update(job["id"], error="בוטל על ידי המשתמש")
         elif job["status"] == db.IN_CALL:
             self.launcher.stop(job["id"])  # bot leaves; what was recorded is still processed
+        return "cancelled"
 
     # -- after the meeting ---------------------------------------------------------------
     def _bot_finished(self, job: dict, res: dict) -> None:
@@ -124,6 +129,8 @@ class Pipeline:
             meeting_date = (job.get("join_at") or job["created_at"])[:10]
             lang = self.settings.output_language
 
+            subs = self.store.subscribers(job_id)
+            job = {**job, "requester_name": ", ".join(x["name"] or x["email"] for x in subs)}
             summarizer = Summarizer(self.models.summary_model(job.get("summary_model")), lang)
             summary = summarizer.summarize(
                 to_text(turns), meeting_title=job.get("title") or "", participants=participants,
@@ -133,12 +140,27 @@ class Pipeline:
             audio = self.launcher.out_dir(job_id) / "audio.flac"
             if self.settings.save_audio_to_folder and audio.exists():
                 files.append(OutputFile(f"{meeting_date}_recording.flac", audio.read_bytes(), "audio/flac"))
-            link = self.storage.save(job["folder"], files, requester_email=job["requester_email"])
-            self.store.update(job_id, folder_link=link, summary_json=summary)
+            # One summary; saved once per distinct folder, each folder shared with the people who chose it.
+            links: dict[str, str] = {}
+            by_folder: dict[str, list[str]] = {}
+            for sub in subs:
+                by_folder.setdefault(sub["folder"], []).append(sub["email"])
+            for folder, emails in by_folder.items():
+                links[folder] = self.storage.save(folder, files, share_with=emails)
+            self.store.update(job_id, folder_link=links[subs[0]["folder"]], summary_json=summary)
 
-            subject, text, body_html = render_email(job, summary, link, participants, meeting_date, lang)
-            self.mailer.send(job["requester_email"], subject, text, body_html, attachments=[files[0]])
-            self.store.update(job_id, status=db.COMPLETED, error=None)
+            sent_errors = []
+            for sub in subs:
+                link = links[sub["folder"]]
+                self.store.set_subscriber_link(job_id, sub["email"], link)
+                subject, text, body_html = render_email(job, summary, link, participants, meeting_date, lang)
+                try:
+                    self.mailer.send(sub["email"], subject, text, body_html, attachments=[files[0]])
+                except Exception as e:  # noqa: BLE001  one bad address must not block the others
+                    log.exception("email to %s failed", sub["email"])
+                    sent_errors.append(f"{sub['email']}: {e}")
+            self.store.update(job_id, status=db.COMPLETED,
+                              error=("שליחת מייל נכשלה: " + "; ".join(sent_errors)) if sent_errors else None)
             if not self.settings.keep_audio:
                 shutil.rmtree(self.launcher.out_dir(job_id), ignore_errors=True)
             log.info("job %s completed -> %s", job_id, link)
@@ -150,7 +172,8 @@ class Pipeline:
         if job["status"] in (db.FAILED, db.COMPLETED):
             return
         self.store.update(job["id"], status=db.FAILED, error=error)
-        try:
-            self.mailer.send(job["requester_email"], *failure_email(job, error))
-        except Exception:  # noqa: BLE001
-            log.exception("could not send failure email for job %s", job["id"])
+        for sub in self.store.subscribers(job["id"]):
+            try:
+                self.mailer.send(sub["email"], *failure_email(job, error))
+            except Exception:  # noqa: BLE001
+                log.exception("could not send failure email to %s", sub["email"])

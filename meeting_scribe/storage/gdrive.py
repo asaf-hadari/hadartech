@@ -122,10 +122,11 @@ class GoogleDriveStorage:
         if r.status_code >= 400:  # e.g. already has access via the Shared Drive – not fatal
             log.warning("could not share folder %s with %s: %s", folder_id, email, r.text[:200])
 
-    def save(self, folder: str, files: list[OutputFile], requester_email: str | None = None) -> str:
+    def save(self, folder: str, files: list[OutputFile], share_with: list[str] = ()) -> str:
         folder_id = self._resolve(folder)
         for f in files:
             self._upload(folder_id, f)
-        if self._share and requester_email:
-            self._share_with(folder_id, requester_email)
+        if self._share:
+            for email in dict.fromkeys(share_with):
+                self._share_with(folder_id, email)
         return folder_url(folder_id)

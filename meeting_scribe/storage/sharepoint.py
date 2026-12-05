@@ -45,7 +45,7 @@ class SharePointStorage:
     def _item_url(self, path: str) -> str:
         return f"{GRAPH}/drives/{self._drive}/root:/{quote(path)}"
 
-    def save(self, folder: str, files: list[OutputFile], requester_email: str | None = None) -> str:
+    def save(self, folder: str, files: list[OutputFile], share_with: list[str] = ()) -> str:
         path = self.validate_folder(folder)
         for f in files:
             # Simple upload handles files up to 250 MB – far above our documents.

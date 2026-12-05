@@ -67,12 +67,12 @@ def test_pasted_folder_link_is_used_and_shared():
     s = make(drive)
     folder = s.validate_folder(f"https://drive.google.com/drive/u/0/folders/{FOLDER_ID}?usp=sharing")
     assert folder == f"id:{FOLDER_ID}"
-    link = s.save(folder, FILES, requester_email="dana@org.co.il")
+    link = s.save(folder, FILES, share_with=["dana@org.co.il", "dana@org.co.il", "yossi@org.co.il"])
     assert link == f"https://drive.google.com/drive/folders/{FOLDER_ID}"
     # Word file converted to a Google Doc (no .docx in name), txt kept as-is
     assert drive.uploads[0] == {"name": "2026-12-05_x_סיכום", "parents": [FOLDER_ID], "mimeType": GDOC}
     assert drive.uploads[1] == {"name": "x.txt", "parents": [FOLDER_ID]}
-    assert drive.permissions == [(FOLDER_ID, {"type": "user", "role": "writer", "emailAddress": "dana@org.co.il"})]
+    assert [p[1]["emailAddress"] for p in drive.permissions] == ["dana@org.co.il", "yossi@org.co.il"]
 
 
 def test_path_creates_nested_folders_once():
