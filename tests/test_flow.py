@@ -279,3 +279,10 @@ def test_failure_emails_every_subscriber(env):
     p.launcher.results[job["id"]] = {"ok": False, "reason": "not admitted (lobby timeout)"}
     p.tick()
     assert {m["to"] for m in p.mailer.sent} == {"dana@org.co.il", "yossi@org.co.il"}
+
+
+def test_email_date_reads_right_to_left():
+    from meeting_scribe.mailer import render_email
+    subject, _, body = render_email({"title": "ישיבה"}, {"title": "השקה"}, "https://x", ["דנה"], "2026-12-07", "he")
+    assert subject == "סיכום ישיבה: השקה, 07.12.2026"
+    assert '<span dir="ltr" style="white-space:nowrap">07.12.2026</span>' in body

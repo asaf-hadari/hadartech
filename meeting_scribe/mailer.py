@@ -21,7 +21,10 @@ def render_email(job: dict, summary: dict, folder_link: str, participants: list[
     L = labels(lang)
     e = html.escape
     title = summary.get("title") or job.get("title") or ""
-    subject = f"{L['summary']}: {title} ({meeting_date})"
+    # dd.mm.yyyy reads correctly inside right-to-left text; "(2026-12-07)" gets broken up by bidi.
+    y, m, d = (meeting_date.split("-") + ["", ""])[:3]
+    shown_date = f"{d}.{m}.{y}" if d else meeting_date
+    subject = f"{L['summary']}: {title}, {shown_date}"
     direction = "rtl" if lang in ("he", "ar") else "ltr"
     folder_label = "לתיקיית התמלול" if lang == "he" else "Open transcript folder"
 
@@ -36,7 +39,8 @@ def render_email(job: dict, summary: dict, folder_link: str, participants: list[
     open_q = "".join(f"<li>{e(q)}</li>" for q in summary.get("open_questions") or [])
 
     body_html = f"""<div dir="{direction}" style="font-family:Arial,sans-serif">
-<h2>{e(subject)}</h2>
+<h2>{e(L['summary'])}: {e(title)}</h2>
+<p><b>{L['date']}:</b> <span dir="ltr" style="white-space:nowrap">{e(shown_date)}</span></p>
 <p><b>{L['participants']}:</b> {e(', '.join(participants))}</p>
 <p><a href="{e(folder_link)}" style="font-size:16px">📁 {folder_label}</a><br><small>{e(folder_link)}</small></p>
 <h3>{L['exec']}</h3><p>{e(summary.get('executive_summary', ''))}</p>

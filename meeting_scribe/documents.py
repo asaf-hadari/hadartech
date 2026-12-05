@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from docx import Document
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
-from docx.shared import Pt
+from docx.shared import Cm, Pt
 
 from .transcript import Turn, fmt_time, to_text
 
@@ -110,12 +110,20 @@ def summary_docx(summary: dict, *, job: dict, participants: list[str], meeting_d
     if items:
         table = doc.add_table(rows=1, cols=5)
         table.style = "Table Grid"
+        table.autofit = False
+        widths = [Cm(1), Cm(6.8), Cm(2.8), Cm(2.4), Cm(3)]  # the task gets the room
         for cell, h in zip(table.rows[0].cells, ["#", L["task"], L["owner"], L["due"], L["notes"]]):
             cell.text = h
+            for run in cell.paragraphs[0].runs:
+                run.bold = True
         for i, a in enumerate(items, 1):
             row = table.add_row().cells
             for cell, v in zip(row, [str(i), a["task"], a["owner"], a["due"], a["notes"]]):
                 cell.text = v
+        for col, w in zip(table.columns, widths):  # grid (LibreOffice, Google Docs) + cells (Word)
+            col.width = w
+            for cell in col.cells:
+                cell.width = w
     else:
         doc.add_paragraph(L["none"])
 
