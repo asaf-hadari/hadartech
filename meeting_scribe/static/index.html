@@ -38,6 +38,8 @@
   .pill { display:inline-block; padding:2px 10px; border-radius:999px; font-size:12px; font-weight:600; background:#eef1f6; }
   .s-completed { background:#e3f5ee; color:var(--ok); } .s-failed { background:#fbe9e7; color:var(--bad); }
   .s-in_call, .s-transcribing, .s-processing { background:#e8eefc; color:var(--accent); }
+  .ios-hint { background:#eef3ff; border:1px solid #cfdcff; border-radius:10px; padding:12px 14px; margin-bottom:16px; font-size:14px; display:flex; gap:10px; align-items:flex-start; }
+  .ios-hint button { background:none; color:var(--muted); padding:0 4px; font-size:18px; line-height:1; }
   .userbar { display:flex; justify-content:space-between; align-items:center; color:var(--muted); font-size:14px; margin-bottom:16px; }
   .userbar a { color:var(--accent); text-decoration:none; }
   @media (max-width:640px) {
@@ -56,6 +58,10 @@
 <body>
 <main>
   <div class="userbar" id="userbar" hidden><span id="who"></span><a href="/auth/logout">התנתקות</a></div>
+  <div class="ios-hint" id="iosHint" hidden>
+    <div>📲 <b>להתקנה באייפון:</b> לחצו על כפתור השיתוף <span aria-hidden="true">⬆︎</span> בתחתית Safari ובחרו <b>"הוספה למסך הבית"</b>.</div>
+    <button type="button" aria-label="סגירה" onclick="localStorage.setItem('iosHintClosed','1'); this.parentElement.hidden=true">×</button>
+  </div>
   <h1>מתמלל ישיבות</h1>
   <p class="sub">הבוט מצטרף לישיבה, מתמלל לפי דוברים, מסכם החלטות ומשימות, שומר את הקבצים בתיקיה שבחרתם ושולח לכם מייל בסיום.</p>
 
@@ -179,6 +185,12 @@ async function loadMe() {
   if (q.toString()) history.replaceState(null, "", "/");
 })();
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");
+// iPhone/iPad Safari has no install prompt – explain how, unless already installed.
+(function iosInstallHint() {
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const installed = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
+  if (ios && !installed && !localStorage.getItem("iosHintClosed")) $("iosHint").hidden = false;
+})();
 loadMe().then(() => { loadOptions(); load(); }); setInterval(load, 15000);
 </script>
 </body>
