@@ -6,6 +6,8 @@ timeline is shifted earlier by `lag`. Output uses the same segment format as tra
 """
 from __future__ import annotations
 
+import re
+
 from .asr import Word
 
 UNKNOWN = "דובר לא מזוהה"
@@ -40,10 +42,18 @@ def _speaker_for(w: Word, intervals, tolerance: float) -> str | None:
     return best
 
 
+def _hebrew_label(label: str) -> str:
+    m = re.fullmatch(r"(?:speaker|דובר)\s*(\d+)", label.strip(), re.I)
+    return f"דובר {m.group(1)}" if m else label.strip()
+
+
 def assign_speakers(words: list[Word], events: list[dict], *, lag: float = 0.3,
                     tolerance: float = 1.5, max_gap: float = 1.5) -> list[dict]:
     intervals = speaker_intervals(events, lag)
-    labels = [_speaker_for(w, intervals, tolerance) for w in words]
+    if intervals:
+        labels = [_speaker_for(w, intervals, tolerance) for w in words]
+    else:  # no speaking timeline (e.g. an uploaded recording): the engine's own voice labels
+        labels = [_hebrew_label(w.speaker) or None for w in words]
 
     # Fill gaps (None) from the previous word, or the next one at the start.
     for i in range(len(labels)):

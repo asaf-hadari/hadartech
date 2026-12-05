@@ -18,6 +18,7 @@ class Word:
     start: float
     end: float
     text: str
+    speaker: str = ""  # voice label from the engine itself (used when there is no speaking timeline)
 
 
 class WhisperTranscriber:

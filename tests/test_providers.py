@@ -264,7 +264,8 @@ def test_gemini_transcriber_chunks_and_offsets(tmp_path):
         def generate_content(self, model, contents, config):
             self.calls += 1
             assert contents[0].inline_data.mime_type == "audio/flac"
-            return Resp(json.dumps({"segments": [{"start": 1.0, "end": 3.0, "text": "שלום לכולם"}]}))
+            return Resp(json.dumps({"segments": [{"start": 1.0, "end": 3.0, "text": "שלום לכולם",
+                                                           "speaker": "Speaker 1"}]}))
 
     class Client:
         models = Models()
@@ -272,6 +273,7 @@ def test_gemini_transcriber_chunks_and_offsets(tmp_path):
     words = GeminiTranscriber(Client(), "gemini-2.5-pro", chunk_seconds=10).transcribe(str(audio), "he")
     assert Client.models.calls == 3
     assert [round(w.start, 1) for w in words] == [1.0, 1.9, 11.0, 11.9, 21.0, 21.9]
+    assert {w.speaker for w in words} == {"Speaker 1"}
 
 
 def test_split_text_to_words():

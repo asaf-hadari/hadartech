@@ -21,7 +21,7 @@ class TranscriptionError(RuntimeError):
     pass
 
 
-def split_text_to_words(start: float, end: float, text: str) -> list[Word]:
+def split_text_to_words(start: float, end: float, text: str, speaker: str = "") -> list[Word]:
     """Spread a timed segment over its words, proportionally to word length."""
     tokens = text.split()
     if not tokens:
@@ -30,7 +30,7 @@ def split_text_to_words(start: float, end: float, text: str) -> list[Word]:
     words, t = [], start
     for tok in tokens:
         dur = (end - start) * len(tok) / total
-        words.append(Word(round(t, 3), round(t + dur, 3), tok))
+        words.append(Word(round(t, 3), round(t + dur, 3), tok, speaker))
         t += dur
     return words
 
@@ -96,7 +96,8 @@ GEMINI_SEGMENTS_SCHEMA = {
     "type": "object",
     "properties": {"segments": {"type": "array", "items": {
         "type": "object",
-        "properties": {"start": {"type": "number"}, "end": {"type": "number"}, "text": {"type": "string"}},
+        "properties": {"start": {"type": "number"}, "end": {"type": "number"}, "text": {"type": "string"},
+                       "speaker": {"type": "string"}},
         "required": ["start", "end", "text"]}}},
     "required": ["segments"],
 }
@@ -120,7 +121,9 @@ class GeminiTranscriber:
 
         prompt = (f"Transcribe this meeting audio verbatim in its spoken language ({language}). "
                   "Split into short segments at pauses or speaker changes. For each segment give start and "
-                  "end in seconds from the beginning of THIS audio clip. Do not translate or summarize.")
+                  "end in seconds from the beginning of THIS audio clip. Do not translate or summarize. "
+                  "Label each segment's voice as speaker: \"Speaker 1\", \"Speaker 2\"… in order of first "
+                  "appearance, or by name when a speaker is clearly addressed or introduces themselves.")
         words: list[Word] = []
         with tempfile.TemporaryDirectory() as tmp:
             for i, chunk in enumerate(self._chunks(audio_path, Path(tmp))):
@@ -134,5 +137,5 @@ class GeminiTranscriber:
                 offset = i * self.chunk
                 for seg in json.loads(resp.text)["segments"]:
                     words += split_text_to_words(offset + float(seg["start"]), offset + float(seg["end"]),
-                                                 seg["text"])
+                                                 seg["text"], (seg.get("speaker") or "").strip())
         return words
