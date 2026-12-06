@@ -2,3 +2,4 @@
 {"v":1,"endedAt":1796498249652,"reason":"other","totalUsd":11.118724,"byAgent":{"main":11.118724},"byTool":{"Bash":7.3018,"(model)":3.447457,"WebSearch":0.172235,"Read":0.111114,"ToolSearch":0.086118},"refusals":0,"budget":null}
 {"v":1,"endedAt":1796500921405,"reason":"other","totalUsd":15.474833,"byAgent":{"main":15.474833},"byTool":{"(model)":11.465909,"Bash":3.365087,"Read":0.520436,"ToolSearch":0.061701,"WebSearch":0.061701},"refusals":0,"budget":null}
 {"v":1,"endedAt":1796502427438,"reason":"other","totalUsd":18.708552,"byAgent":{"main":18.708552},"byTool":{"(model)":15.71396,"Bash":1.723111,"Read":0.817921,"mcp__claude-artifacts__guide":0.280958,"Write":0.115698,"mcp__claude-artifacts__publish_files":0.056906},"refusals":0,"budget":null}
+{"v":1,"endedAt":1796517776181,"reason":"other","totalUsd":22.670036,"byAgent":{"main":22.670036},"byTool":{"(model)":20.84142,"Bash":1.603155,"Read":0.152056,"SendUserFile":0.073405},"refusals":0,"budget":null}
