@@ -66,23 +66,45 @@ uploaded = files.upload()
 AUDIO = next(iter(uploaded))
 print("הועלה:", AUDIO)
 """, True),
-md("## שלב 5: תמלול וסיכום\nלוקח בערך דקה עד שלוש לכל 10 דקות הקלטה. בסוף הסיכום מוצג כאן, וקובצי ה-Word יורדים למחשב בקובץ ZIP אחד."),
+md("""## שלב 5: תמלול וסיכום
+לוקח בערך דקה עד שלוש לכל 10 דקות הקלטה. **התוצאה מופיעה מתחת לתא הזה.**
+
+הקבצים נשמרים גם ב-**Google Drive** שלך, בתיקייה **תמלולי ישיבות**, ואפשר לפתוח אותם גם מהטלפון. בפעם הראשונה Google יבקש אישור לגשת ל-Drive: לוחצים **Connect to Google Drive** ומאשרים. אם לא רוצים, מורידים את הסימון מ-`SAVE_TO_DRIVE`."""),
 code("""
 # @title הרצה
+SAVE_TO_DRIVE = True  # @param {type:"boolean"}
 import shutil
 from IPython.display import HTML, display
 
 summary, turns, people, out_files = run(client, AUDIO, MEETING_TITLE, TRANSCRIBE_MODEL, SUMMARY_MODEL)
 display(HTML(html_report(summary, turns, people)))
-zip_path = shutil.make_archive("תוצאות_תמלול", "zip", "תוצאות")
-files.download(zip_path)
+
+where = ["📁 בסרגל הקבצים של Colab, בתיקייה: תוצאות"]
+if SAVE_TO_DRIVE:
+    try:
+        from google.colab import drive
+        drive.mount("/content/drive")
+        target = Path("/content/drive/MyDrive/תמלולי ישיבות") / out_files[0].stem.replace("_סיכום", "")
+        target.mkdir(parents=True, exist_ok=True)
+        for f in out_files:
+            shutil.copy(f, target / f.name)
+        where.insert(0, f"☁️ ב-Google Drive: האחסון שלי ← תמלולי ישיבות ← {target.name}")
+    except Exception as e:  # noqa: BLE001
+        print("השמירה ב-Drive לא הצליחה:", e)
+try:
+    files.download(shutil.make_archive("תוצאות_תמלול", "zip", "תוצאות"))
+    where.append("⬇️ בתיקיית ההורדות במחשב: תוצאות_תמלול.zip (אם הדפדפן לא חסם את ההורדה)")
+except Exception:  # noqa: BLE001
+    pass
+print("\\n" + "=" * 50 + "\\n✅ הסתיים! הקבצים נמצאים:\\n" + "\\n".join(where) + "\\n" + "=" * 50)
 """, True),
 md("""
 ## אם משהו לא עובד
 - **"API key not valid":** המפתח לא הודבק נכון. מריצים שוב את שלב 2.
 - **"model not found":** שם המודל השתנה. בשלב 2 בוחרים מודל אחר או מקלידים שם מהרשימה ב-AI Studio.
 - **הודעה על מגבלת שימוש:** המחברת ממתינה ומנסה שוב לבד. בהקלטה ארוכה מאוד זה יכול לקחת זמן.
-- **הקבצים לא ירדו:** הם נמצאים בתיקייה **תוצאות** בסרגל הקבצים 📁 של Colab, ואפשר להוריד אותם משם.
+- **הקבצים לא ירדו:** הם נמצאים ב-Google Drive בתיקייה **תמלולי ישיבות**, וגם בתיקייה **תוצאות** בסרגל הקבצים 📁 של Colab. משם מורידים בלחיצה על ⋮ ← Download.
+- **באייפון:** Colab עובד חלקית בטלפון. עדיף להריץ ממחשב ולפתוח את הקבצים בטלפון דרך Drive.
 """),
 ]
 nb = {"nbformat": 4, "nbformat_minor": 0,
