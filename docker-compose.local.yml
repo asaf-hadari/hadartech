@@ -1,0 +1,19 @@
+# Run on your own computer (Mac / Windows / Linux with Docker Desktop) – no domain, no HTTPS.
+#   1. cp .env.local.example .env.local   and put your Gemini key in it
+#   2. docker compose -f docker-compose.local.yml up --build
+#   3. open http://localhost:8000
+# Transcripts are saved to ./data/transcripts on your computer; e-mails are printed in this window.
+services:
+  app:
+    build: .
+    env_file: .env.local
+    environment:
+      DATABASE_PATH: /data/meeting_scribe.db
+      RECORDINGS_DIR: /data/recordings
+      LOCAL_STORAGE_ROOT: /data/transcripts
+      PUBLIC_BASE_URL: http://localhost:8000
+    ports: ["8000:8000"]
+    volumes:
+      - ./data:/data
+      - ./secrets:/secrets:ro
+    shm_size: "1gb"            # Chrome needs shared memory

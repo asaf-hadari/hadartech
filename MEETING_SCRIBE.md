@@ -302,6 +302,41 @@ SUMMARY_MODELS=gemini:gemini-2.5-flash
 ## מייל (`MAIL_BACKEND`)
 `gmail` (ברירת מחדל – Gmail API עם אותו חשבון שירות), `smtp`, `graph` (Microsoft 365), או `console` לפיתוח.
 
+## התקנה במחשב שלך (Mac / Windows) – לבדיקה
+
+הבוט צריך מסך וירטואלי ורמקולים וירטואליים, שקיימים רק ב-Linux. לכן במק ובווינדוס האפליקציה רצה בתוך **Docker**, שמריץ עבורה סביבת Linux קטנה. לא צריך דומיין או שרת.
+
+**מה צריך:**
+- מחשב עם 8GB זיכרון לפחות.
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/) (חינם לשימוש אישי ולעסקים קטנים). מתקינים, פותחים, ומחכים שהלוויתן בשורת המשימות יפסיק להבהב.
+- מפתח Gemini חינמי מ-[aistudio.google.com](https://aistudio.google.com) ← **Get API key**.
+
+**שלבים:**
+1. **מורידים את הקוד:** ב-GitHub פותחים את המאגר ואת ה-branch עם האפליקציה ← **Code** ← **Download ZIP**, ופורסים לתיקייה. או עם git:
+   ```bash
+   git clone -b claude/charming-ride-4ijk1x https://github.com/asaf-hadari/hadartech.git
+   cd hadartech
+   ```
+2. **קובץ הגדרות:** מעתיקים את `.env.local.example` לקובץ חדש בשם `.env.local`, ומדביקים את מפתח Gemini אחרי `GEMINI_API_KEY=`.
+3. **הפעלה:** פותחים Terminal (במק) או PowerShell (בווינדוס) בתיקיית הפרויקט ומריצים:
+   ```bash
+   docker compose -f docker-compose.local.yml up --build
+   ```
+   בפעם הראשונה ההכנה לוקחת 5–15 דקות. בסוף מופיעה השורה `Uvicorn running on http://0.0.0.0:8000`.
+4. **שימוש:** פותחים בדפדפן `http://localhost:8000`, מדביקים קישור Meet, כותבים מייל ותיקייה (למשל `בדיקות`) ושולחים.
+5. **בישיבה:** הבוט מבקש להצטרף בשם "מתמלל ישיבות", ומארח הישיבה לוחץ **"קבלה" (Admit)**. כשכל המשתתפים עוזבים, הבוט יוצא ומתחיל לעבד.
+6. **התוצאה:**
+   - הקבצים מופיעים בתיקייה `data/transcripts/<התיקייה שבחרת>` בתוך תיקיית הפרויקט.
+   - המייל מודפס בחלון ה-Terminal. לשליחת מייל אמיתי, ראו את ההערות על "סיסמת אפליקציה" של Gmail בקובץ `.env.local`.
+
+**עצירה:** `Ctrl+C` בחלון, או `docker compose -f docker-compose.local.yml down`.
+
+**בבדיקה מהמחשב:**
+- הבוט נכנס כאורח, בלי חשבון Google. כך מתאים לבדיקה. בארגון הבוט מקבל חשבון משלו (ראו "הגדרת חשבון הבוט").
+- התמלול נעשה ב-Gemini, כי Whisper על מחשב בלי כרטיס מסך איטי מאוד.
+- כדי להשתמש מהטלפון ולקבל קבצים ב-Drive צריך שרת עם כתובת HTTPS. ראו "אפליקציה בטלפון".
+- אם המחשב נכנס למצב שינה, הבוט נעצר. השאירו אותו ער במהלך הישיבה.
+
 ## התקנה והרצה
 ```bash
 pip install -r requirements.txt
