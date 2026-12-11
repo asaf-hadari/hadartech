@@ -13,6 +13,7 @@
   7. שגיאות JavaScript בקונסול ובקשות משאבים שנכשלו.
   8. קישורים שבורים בדף הבית (עד N קישורים פנימיים).
   9. גלילה אופקית בתצוגת מובייל (אופציונלי, --mobile).
+ 11. בדיקות תהליכים: חיפוש קופה/קרן/מסלול והפקת דוח תשואות (flows.py, --no-flows לדילוג).
  10. זיהוי חסימת בוטים (WAF / CAPTCHA) - מסומן BLOCKED ולא FAIL.
 
 פלט: סיכום במסוף, report.json, report.html (RTL) וצילומי מסך לתיקיית הפלט.
@@ -39,6 +40,8 @@ from pathlib import Path
 from urllib.parse import urljoin, urlparse
 
 from playwright.sync_api import Browser, Page, TimeoutError as PWTimeout, sync_playwright
+
+from flows import FLOW_TYPES, run_flow
 
 HERE = Path(__file__).resolve().parent
 PASS, WARN, FAIL, BLOCKED = "PASS", "WARN", "FAIL", "BLOCKED"
@@ -78,6 +81,7 @@ class SiteReport:
     load_ms: int | None = None
     title: str = ""
     screenshot: str = ""
+    flow_screenshots: list[str] = field(default_factory=list)
     checks: list[CheckResult] = field(default_factory=list)
 
     def add(self, name: str, status: str, details: str = "") -> None:
@@ -361,7 +365,28 @@ def run_site(browser: Browser, key: str, cfg: dict, args, out_dir: Path) -> Site
             pass
     finally:
         ctx.close()
+
+    if not args.no_flows and report.status != BLOCKED and report.http_status and report.http_status < 400:
+        run_site_flows(browser, report, cfg, args, out_dir)
     return report
+
+
+def run_site_flows(browser: Browser, report: SiteReport, cfg: dict, args, out_dir: Path) -> None:
+    for i, flow in enumerate(cfg.get("flows", []), 1):
+        if flow.get("type") not in FLOW_TYPES:
+            report.add("תהליך", WARN, f"סוג תהליך לא מוכר: {flow.get('type')}")
+            continue
+        print(f"   ↳ תהליך: {FLOW_TYPES[flow['type']][0]} ({flow.get('fund_id')}) ...", flush=True)
+        ctx = browser.new_context(locale="he-IL", user_agent=USER_AGENT, viewport={"width": 1600, "height": 1000})
+        ctx.set_default_timeout(args.timeout * 1000)
+        try:
+            shot = out_dir / f"{report.key}_flow{i}.png"
+            res = run_flow(ctx.new_page(), cfg["url"], flow, args.flow_timeout, str(shot))
+            report.add(f"תהליך: {res.name}", PASS if res.ok else FAIL, res.details)
+            if res.screenshot:
+                report.flow_screenshots.append(shot.name)
+        finally:
+            ctx.close()
 
 
 # --------------------------------------------------------------------------- #
@@ -389,7 +414,8 @@ def write_html(reports: list[SiteReport], path: Path, started: str) -> None:
             f"<tr><td style='color:{COLORS[c.status]}'>{ICONS[c.status]} {c.status}</td>"
             f"<td>{esc(c.name)}</td><td>{esc(c.details)}</td></tr>" for c in r.checks
         )
-        img = f"<a href='{esc(r.screenshot)}'><img src='{esc(r.screenshot)}'></a>" if r.screenshot else ""
+        img = "".join(f"<a href='{esc(s)}'><img src='{esc(s)}'></a>"
+                      for s in ([r.screenshot] if r.screenshot else []) + r.flow_screenshots)
         rows.append(f"""
         <section>
           <h2><span class="badge" style="background:{COLORS[r.status]}">{r.status}</span>
@@ -404,7 +430,7 @@ def write_html(reports: list[SiteReport], path: Path, started: str) -> None:
  section{{background:#fff;border:1px solid #d0d7de;border-radius:8px;padding:16px;margin-bottom:16px}}
  .badge{{color:#fff;border-radius:4px;padding:2px 8px;font-size:14px}}
  table{{border-collapse:collapse;width:100%}} td,th{{border-bottom:1px solid #eee;padding:6px;text-align:right;vertical-align:top}}
- .grid{{display:grid;grid-template-columns:1fr 260px;gap:16px}} img{{width:260px;border:1px solid #ccc}}
+ .grid{{display:grid;grid-template-columns:1fr 260px;gap:16px}} img{{width:260px;border:1px solid #ccc;display:block;margin-bottom:8px}}
  h2 a{{font-size:14px;font-weight:normal}}
 </style></head><body>
 <h1>דוח בדיקות אתרי רשות שוק ההון</h1><p>הורץ ב-{esc(started)}</p>
@@ -420,6 +446,8 @@ def main() -> int:
     ap.add_argument("--output", default=str(HERE / "reports"), help="תיקיית פלט")
     ap.add_argument("--headed", action="store_true", help="הרצה עם חלון דפדפן גלוי")
     ap.add_argument("--mobile", action="store_true", help="בדיקת תצוגת מובייל נוספת")
+    ap.add_argument("--no-flows", action="store_true", help="דילוג על בדיקות התהליכים (חיפוש קופה וכו')")
+    ap.add_argument("--flow-timeout", type=int, default=90, help="זמן מקסימלי להפקת דוח בתהליך, בשניות")
     ap.add_argument("--timeout", type=int, default=45, help="timeout לטעינה בשניות")
     ap.add_argument("--retries", type=int, default=1, help="ניסיונות חוזרים לטעינה")
     ap.add_argument("--max-load-ms", type=int, default=8000, help="סף אזהרה לזמן טעינה")

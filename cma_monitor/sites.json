@@ -25,6 +25,13 @@
     "expected_text": [
       "גמל",
       "קופות"
+    ],
+    "flows": [
+      {
+        "type": "gemelnet_fund_report",
+        "fund_id": "154",
+        "fund_name": "הראל השתלמות כללי"
+      }
     ]
   },
   "pensyanet": {
@@ -32,6 +39,13 @@
     "url": "https://pensyanet.cma.gov.il/",
     "expected_text": [
       "פנסיה"
+    ],
+    "flows": [
+      {
+        "type": "pensyanet_fund_report",
+        "fund_id": "162",
+        "fund_name": "מגדל מקפת אישית"
+      }
     ]
   },
   "bituachnet": {
@@ -39,6 +53,13 @@
     "url": "https://bituachnet.cma.gov.il/",
     "expected_text": [
       "ביטוח"
+    ],
+    "flows": [
+      {
+        "type": "bituachnet_policy_report",
+        "fund_id": "88",
+        "fund_name": "הראל מסלול כללי"
+      }
     ]
   }
 }
