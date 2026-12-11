@@ -1,0 +1,27 @@
+{
+  "harb": {
+    "name": "הר הביטוח",
+    "url": "https://harb.cma.gov.il/",
+    "expected_text": ["הר הביטוח", "ביטוח"]
+  },
+  "har_hakesef": {
+    "name": "הר הכסף",
+    "url": "https://itur.mof.gov.il/",
+    "expected_text": ["הר הכסף", "כספים", "איתור"]
+  },
+  "gemelnet": {
+    "name": "גמל-נט",
+    "url": "https://gemelnet.cma.gov.il/",
+    "expected_text": ["גמל", "קופות"]
+  },
+  "pensyanet": {
+    "name": "פנסיה-נט",
+    "url": "https://pensyanet.cma.gov.il/",
+    "expected_text": ["פנסיה"]
+  },
+  "bituachnet": {
+    "name": "ביטוח-נט",
+    "url": "https://bituachnet.cma.gov.il/",
+    "expected_text": ["ביטוח"]
+  }
+}
