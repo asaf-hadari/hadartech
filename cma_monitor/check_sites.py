@@ -29,6 +29,7 @@ import argparse
 import datetime as dt
 import html
 import json
+import os
 import socket
 import ssl
 import sys
@@ -46,8 +47,12 @@ SEVERITY = {PASS: 0, WARN: 1, BLOCKED: 2, FAIL: 3}
 BOT_BLOCK_MARKERS = [
     "request rejected", "access denied", "incapsula", "_incapsula_resource",
     "captcha", "are you a robot", "the requested url was rejected",
-    "attention required", "bot detection",
+    "attention required", "bot detection", "awswafintegration", "token.awswaf.com",
 ]
+
+# שירותי צד-שלישי (אנליטיקס) שכשל בהם אינו תקלה באתר עצמו
+IGNORED_THIRD_PARTY = ("googletagmanager.com", "google-analytics.com", "doubleclick.net",
+                       "facebook.net", "hotjar.com", "clarity.ms", "youtube.com", "ytimg.com")
 
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -84,7 +89,24 @@ class SiteReport:
 # --------------------------------------------------------------------------- #
 # בדיקות בודדות
 # --------------------------------------------------------------------------- #
+def check_ssl_from_browser(report: SiteReport, response, min_days: int) -> bool:
+    """בדיקת התעודה כפי שהדפדפן ראה אותה (עובד גם מאחורי proxy)."""
+    try:
+        sd = response.security_details() if response else None
+    except Exception:  # noqa: BLE001
+        sd = None
+    if not sd or not sd.get("validTo"):
+        return False
+    expires = dt.datetime.fromtimestamp(sd["validTo"], tz=dt.timezone.utc)
+    days = (expires - dt.datetime.now(dt.timezone.utc)).days
+    msg = (f"בתוקף עד {expires:%Y-%m-%d} ({days} ימים), נושא: {sd.get('subjectName')}, "
+           f"מנפיק: {sd.get('issuer')}, {sd.get('protocol')}")
+    report.add("תעודת SSL", WARN if days < min_days else PASS, msg)
+    return True
+
+
 def check_ssl(report: SiteReport, url: str, min_days: int, timeout: float) -> None:
+    """גיבוי: חיבור TLS ישיר (כשאין proxy)."""
     parsed = urlparse(url)
     if parsed.scheme != "https":
         report.add("HTTPS", FAIL, f"האתר אינו מוגש ב-HTTPS ({url})")
@@ -176,7 +198,8 @@ def check_content(report: SiteReport, page: Page, expected: list[str]) -> None:
     report.add("עברית / RTL", PASS if ok else WARN, f"lang='{lang_dir['lang']}', dir='{lang_dir['dir']}'")
 
 
-def check_links(report: SiteReport, page: Page, max_links: int, timeout_ms: int) -> None:
+def check_links(report: SiteReport, page: Page, max_links: int, timeout_ms: int,
+                skip_patterns: list[str] | None = None) -> None:
     if max_links <= 0:
         return
     base_host = urlparse(page.url).hostname
@@ -186,6 +209,8 @@ def check_links(report: SiteReport, page: Page, max_links: int, timeout_ms: int)
         if not h or h.startswith(("#", "javascript:", "mailto:", "tel:")):
             continue
         absolute = urljoin(page.url, h).split("#")[0]
+        if any(pat in absolute for pat in (skip_patterns or [])):
+            continue  # למשל דפים שדורשים הזדהות
         if urlparse(absolute).hostname == base_host and absolute not in links:
             links.append(absolute)
     links = links[:max_links]
@@ -201,7 +226,7 @@ def check_links(report: SiteReport, page: Page, max_links: int, timeout_ms: int)
             if r.status >= 400:
                 broken.append(f"{link} → {r.status}")
         except Exception as e:  # noqa: BLE001
-            broken.append(f"{link} → {type(e).__name__}")
+            broken.append(f"{link} → {str(e).splitlines()[0][:80]}")
     if broken:
         report.add("קישורים פנימיים", WARN, f"{len(broken)}/{len(links)} שבורים: " + "; ".join(broken[:10]))
     else:
@@ -236,7 +261,8 @@ def run_site(browser: Browser, key: str, cfg: dict, args, out_dir: Path) -> Site
     report = SiteReport(key=key, name=cfg.get("name", key), url=cfg["url"])
     timeout_ms = args.timeout * 1000
 
-    check_ssl(report, cfg["url"], args.ssl_days, args.timeout)
+    if urlparse(cfg["url"]).scheme != "https":
+        report.add("HTTPS", FAIL, f"האתר אינו מוגש ב-HTTPS ({cfg['url']})")
 
     ctx = browser.new_context(
         locale="he-IL", user_agent=USER_AGENT, ignore_https_errors=False,
@@ -245,10 +271,22 @@ def run_site(browser: Browser, key: str, cfg: dict, args, out_dir: Path) -> Site
     page = ctx.new_page()
     console_errors: list[str] = []
     failed_requests: list[str] = []
-    page.on("console", lambda m: m.type == "error" and console_errors.append(m.text[:200]))
     page.on("pageerror", lambda e: console_errors.append(f"pageerror: {str(e)[:200]}"))
-    page.on("requestfailed", lambda r: failed_requests.append(f"{r.url[:120]} ({r.failure})"))
-    page.on("response", lambda r: r.status >= 400 and failed_requests.append(f"{r.url[:120]} → {r.status}"))
+    def first_party(u: str) -> bool:
+        return not any(h in (urlparse(u).hostname or "") for h in IGNORED_THIRD_PARTY)
+
+    def on_console(m) -> None:
+        if m.type != "error":
+            return
+        if not first_party((m.location or {}).get("url", "")):
+            return
+        if m.text.startswith("Failed to load resource"):
+            return  # מכוסה בבדיקת "משאבים שנכשלו" (שמסננת צד-שלישי)
+        console_errors.append(m.text[:200])
+
+    page.on("console", on_console)
+    page.on("requestfailed", lambda r: first_party(r.url) and failed_requests.append(f"{r.url[:120]} ({r.failure})"))
+    page.on("response", lambda r: r.status >= 400 and first_party(r.url) and failed_requests.append(f"{r.url[:120]} → {r.status}"))
 
     try:
         t0 = time.monotonic()
@@ -256,6 +294,9 @@ def run_site(browser: Browser, key: str, cfg: dict, args, out_dir: Path) -> Site
         elapsed = int((time.monotonic() - t0) * 1000)
         report.final_url = page.url
         report.http_status = response.status if response else None
+        if urlparse(page.url).scheme == "https" and not check_ssl_from_browser(report, response, args.ssl_days):
+            if not args.proxy:
+                check_ssl(report, page.url, args.ssl_days, args.timeout)
 
         if response is None or response.status >= 400:
             report.add("טעינת דף", FAIL, f"HTTP {report.http_status} ({elapsed}ms)")
@@ -264,6 +305,18 @@ def run_site(browser: Browser, key: str, cfg: dict, args, out_dir: Path) -> Site
             report.add("טעינת דף", PASS, f"HTTP {response.status} ({elapsed}ms){redirect}")
 
         blocked = detect_bot_block(page, report.http_status)
+        if blocked in ("awswafintegration", "token.awswaf.com", "captcha"):
+            # אתגר JavaScript (למשל AWS WAF): ממתינים שייפתר והדף ייטען מחדש
+            deadline = time.monotonic() + args.challenge_wait
+            while blocked and time.monotonic() < deadline:
+                try:
+                    page.wait_for_load_state("load", timeout=5000)
+                except PWTimeout:
+                    pass
+                time.sleep(2)
+                blocked = detect_bot_block(page, None)
+            if not blocked:
+                report.add("אתגר WAF", PASS, "אתגר JavaScript נפתר והדף נטען")
         if blocked:
             # חסימת WAF אינה תקלה באתר - נסמן BLOCKED במקום FAIL
             for c in report.checks:
@@ -280,7 +333,7 @@ def run_site(browser: Browser, key: str, cfg: dict, args, out_dir: Path) -> Site
                 pass
             check_timing(report, page, args.max_load_ms)
             check_content(report, page, cfg.get("expected_text", []))
-            check_links(report, page, args.max_links, timeout_ms)
+            check_links(report, page, args.max_links, timeout_ms, cfg.get("skip_links"))
 
         shot = out_dir / f"{key}.png"
         page.screenshot(path=str(shot), full_page=True)
@@ -373,6 +426,10 @@ def main() -> int:
     ap.add_argument("--max-links", type=int, default=15, help="מס' קישורים פנימיים לבדיקה (0 לביטול)")
     ap.add_argument("--ssl-days", type=int, default=21, help="אזהרה אם התעודה פגה בפחות מ-N ימים")
     ap.add_argument("--browser", choices=["chromium", "firefox", "webkit"], default="chromium")
+    ap.add_argument("--challenge-wait", type=int, default=25,
+                    help="שניות המתנה לפתרון אתגר WAF/JS לפני סימון BLOCKED")
+    ap.add_argument("--proxy", default=os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy"),
+                    help="שרת proxy, למשל http://host:port (ברירת מחדל: HTTPS_PROXY)")
     ap.add_argument("--executable-path", help="נתיב לקובץ הדפדפן (אם לא משתמשים בדפדפן של playwright install)")
     args = ap.parse_args()
 
@@ -390,7 +447,8 @@ def main() -> int:
     reports: list[SiteReport] = []
     with sync_playwright() as p:
         browser = getattr(p, args.browser).launch(
-            headless=not args.headed, executable_path=args.executable_path
+            headless=not args.headed, executable_path=args.executable_path,
+            proxy={"server": args.proxy} if args.proxy else None
         )
         try:
             for key, cfg in sites.items():
