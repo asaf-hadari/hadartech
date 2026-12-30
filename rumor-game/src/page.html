@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>שמועה</title>
+<meta name="claude:search" content="A 3D narrative stealth-action game in Hebrew where the player is not a person but a rumor. It jumps from ear to ear between animated people on a rainy Tel Aviv night, and each personality distorts the story, raising heat or lowering truth, while silencers hunt it. Cinematic neon look with wet street reflections. Three nights, for keyboard, mouse or touch.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Karantina:wght@700&family=Rubik:wght@400;500;700&display=swap">
+<style>
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;overflow:hidden;color-scheme:dark;background:#06181c;color:#fff1dc;font:500 16px/1.45 Rubik,Arial,sans-serif;user-select:none;-webkit-user-select:none;touch-action:none}
+[hidden]{display:none!important}
+#view{position:fixed;inset:0;width:100%;height:100%;outline:0;touch-action:none}
+button{font:inherit;color:inherit;border:0;cursor:pointer;touch-action:manipulation}
+button:focus-visible{outline:3px solid #fff1dc;outline-offset:3px}
+#hud>*{position:fixed}
+body:not([data-mode=play]) #hud{display:none}
+#hud.cine>:not(#bubble):not(#story){opacity:0;pointer-events:none}
+#hud>*{transition:opacity .2s}
+#story{top:14px;left:50%;transform:translateX(-50%);width:min(620px,calc(100vw - 32px));text-align:center}
+#phrase{font:700 clamp(28px,4.4vw,44px)/1 Karantina,Rubik,Arial,sans-serif;color:#ffd36b;text-shadow:0 2px 14px #06181c,0 0 3px #06181c;text-wrap:balance;min-height:1em}
+.meters{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:10px;font-size:14px;text-shadow:0 1px 5px #06181c}
+.m{display:flex;align-items:center;gap:8px}
+.m i{position:relative;flex:1;height:9px;border-radius:5px;background:#06181cb3;overflow:hidden}
+.m i::after{content:"";position:absolute;inset:0;border-radius:5px;background:var(--c);transform:scaleX(var(--v,1));transform-origin:right}
+.m b{position:absolute;z-index:1;top:0;bottom:0;right:calc(var(--n)*100%);width:3px;background:#fff1dc}
+.m.low{color:#ff8a73}
+.panel{background:#06181cd1;border-radius:14px}
+#quest{top:14px;right:14px;max-width:230px;padding:11px 14px;font-size:14px}
+#quest div{display:flex;align-items:center;gap:8px;margin-top:4px;font-weight:700;color:#5fe0c8}
+#arrow{width:18px;height:18px;flex:none}
+#me{bottom:20px;right:14px;padding:12px;display:grid;gap:9px;width:236px}
+#me strong{font:700 34px/.9 Karantina,Rubik,Arial,sans-serif;display:block}
+#me span{font-size:14px}
+#skill{background:#ff4f3e;color:#1d0603;border-radius:10px;min-height:52px;padding:6px 12px;text-align:start;display:flex;gap:10px;align-items:center}
+#skill:disabled{background:#3a4a4d;color:#c8d2d0}
+#skill b{display:block;line-height:1.2}
+kbd{font:700 14px Rubik,Arial,sans-serif;border-radius:6px;padding:2px 8px;background:#0000002b}
+#whisper{bottom:26px;left:50%;transform:translateX(-50%);background:#ffd36b;color:#241503;font-weight:700;font-size:19px;min-height:56px;padding:0 24px;border-radius:28px;display:flex;align-items:center;gap:10px;white-space:nowrap}
+#sys{bottom:20px;left:14px;display:flex;gap:8px}
+#sys button{background:#06181cd1;border-radius:12px;min-height:44px;padding:0 14px;font-size:14px}
+#toast{bottom:98px;left:50%;transform:translateX(-50%);max-width:min(88vw,520px);width:max-content;padding:9px 18px;text-align:center;opacity:0;pointer-events:none}
+#toast.on{opacity:1}
+#tag,#bubble{top:0;left:0;opacity:0;pointer-events:none;width:max-content;max-width:min(300px,80vw);text-align:center}
+#tag.on,#bubble.on{opacity:1}
+#tag{padding:6px 13px;font-size:14px;line-height:1.35}#tag b{display:block;font-size:16px}
+#bubble{background:#fff1dc;color:#1c1108;border-radius:16px;padding:10px 16px;font-size:18px;font-weight:500}
+#stick{display:none;width:124px;height:124px;border-radius:50%;background:#06181c80;border:2px solid #fff1dc59;left:16px;bottom:84px;touch-action:none}
+#knob{position:absolute;inset:32px;border-radius:50%;background:#fff1dcd9;pointer-events:none}
+
+#menu{position:fixed;inset:0;padding:clamp(20px,5vw,64px);display:flex;flex-direction:column;justify-content:space-between;overflow:auto;touch-action:pan-y}
+body[data-mode=play] #menu{display:none}
+body[data-mode=menu] #menu{background:linear-gradient(to left,#06181cd9,#06181c00 62%)}
+body[data-mode=brief] #menu,body[data-mode=pause] #menu,body[data-mode=end] #menu{background:linear-gradient(to left,#06181cf2,#06181c4d 80%)}
+#menu>div{max-width:470px}
+#title{margin:0;font:700 clamp(84px,17vw,190px)/.78 Karantina,Rubik,Arial,sans-serif;color:#fff1dc}
+body:not([data-mode=menu]) #title{font-size:clamp(60px,10vw,110px);line-height:.88}
+#lead{font-size:18px;margin:20px 0;text-shadow:0 1px 8px #06181c}
+#quote{font:700 clamp(30px,4.5vw,42px)/1.02 Karantina,Rubik,Arial,sans-serif;color:#ffd36b;margin:0 0 12px}
+#task{margin:0 0 22px;color:#5fe0c8;font-weight:700}
+.go{display:flex;flex-wrap:wrap;gap:12px}
+#start{background:#ff4f3e;color:#1d0603;font-weight:700;font-size:20px;min-height:58px;padding:0 34px;border-radius:29px}
+#start:hover{background:#ff7061}
+#again{background:#06181cd1;min-height:58px;padding:0 24px;border-radius:29px}
+#keys{margin:24px 0 0;font-size:15px;text-shadow:0 1px 6px #06181c}
+#keys kbd{background:#fff1dc2b}#keys .t{display:none}
+@media(pointer:coarse){
+ #stick{display:block}kbd,#keys .k{display:none!important}#keys .t{display:inline}
+ #whisper{bottom:20px}
+}
+@media(pointer:coarse) and (max-width:760px){
+ #whisper{left:auto;right:10px;transform:none;padding:0 18px}
+}
+@media(min-width:761px) and (max-width:1120px){#story{left:14px;right:258px;width:auto;transform:none}}
+@media(max-width:760px){
+ #story{top:66px}#toast{bottom:226px;font-size:15px}
+ #quest{top:10px;right:10px;left:10px;max-width:none;padding:6px 12px;font-size:13px}#quest div{margin-top:0}
+ #me{width:158px;padding:9px;bottom:84px;right:10px}#me strong{font-size:28px}#skillAbout{display:none}#skill{min-height:46px}
+ body[data-mode=menu] #menu{background:linear-gradient(to bottom,#06181ce6 30%,#06181c00 62%)}#keys{margin-top:12px}
+ #lead{font-size:16px;margin:14px 0}#title{font-size:104px}#tag{max-width:220px}
+}
+@media(max-width:760px) and (pointer:fine){#me{bottom:14px}#sys{bottom:14px}#whisper{bottom:76px;font-size:17px}}
+@media(max-height:500px){#title,body:not([data-mode=menu]) #title{font-size:60px}#lead{margin:8px 0;font-size:15px}#stick{bottom:70px}}
+@media(prefers-reduced-motion:reduce){#hud>*{transition:none}}
+</style>
+</head>
+<body data-mode="menu">
+<canvas id="view" tabindex="-1" aria-label="רחוב תל־אביבי בלילה"></canvas>
+<div id="hud">
+  <div id="story"><div id="phrase"></div>
+    <div class="meters">
+      <div class="m" id="heat" role="meter" aria-label="חום השמועה" aria-valuemin="0" aria-valuemax="100" style="--c:#ff6a3d">חום<i></i></div>
+      <div class="m" id="truth" role="meter" aria-label="אמת" aria-valuemin="0" aria-valuemax="100" style="--c:#5fe0c8">אמת<i><b id="need"></b></i></div>
+    </div></div>
+  <div id="quest" class="panel"><span id="goal"></span><div><svg id="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1l8 21-8-5-8 5z" fill="#5fe0c8"/></svg><span id="count"></span></div></div>
+  <div id="tag" class="panel"><b id="tagName"></b><span id="tagInfo"></span></div>
+  <div id="bubble" role="status"></div>
+  <div id="toast" class="panel" role="status"></div>
+  <div id="me" class="panel"><div><strong id="name"></strong><span id="job"></span></div><button id="skill"><kbd>Q</kbd><span><b id="skillName"></b><span id="skillAbout"></span></span></button></div>
+  <button id="whisper" hidden><kbd>E</kbd><span id="whisperText"></span></button>
+  <div id="sys"><button id="pause">השהה</button><button id="mute" aria-pressed="false">השתק</button></div>
+  <div id="stick"><div id="knob"></div></div>
+</div>
+<main id="menu">
+  <div>
+    <h1 id="title">שמועה</h1>
+    <p id="lead">אתה לא הגיבור. אתה הסיפור שעובר מפה לאוזן. היכנס לראש של אנשים, זוז דרכם בעיר, והזהר: כל אחד מהם משנה אותך קצת.</p>
+    <p id="quote" hidden></p><p id="task" hidden></p>
+    <div class="go"><button id="start">התחל לספר</button><button id="again" hidden>מההתחלה</button></div>
+  </div>
+  <p id="keys"><span class="k"><kbd dir="ltr">WASD</kbd> הליכה &nbsp; <kbd>עכבר</kbd> מבט &nbsp; <kbd>E</kbd> לחישה &nbsp; <kbd>Q</kbd> יכולת &nbsp; <kbd>Shift</kbd> ריצה</span><span class="t">העיגול משמאל להליכה, גרירה על המסך למבט</span></p>
+</main>
+<script src="vendor/three.min.js"></script>
+<script>
+/*BUNDLE*/
+</script>
+</body>
+</html>

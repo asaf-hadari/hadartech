@@ -1,0 +1,10 @@
+{
+  "name": "rumor-game",
+  "version": "1.0.0",
+  "description": "שמועה: משחק שבו אתה השמועה, ועובר מפה לאוזן בלילה תל־אביבי",
+  "type": "commonjs",
+  "main": "server.cjs",
+  "scripts": { "start": "node server.cjs", "build": "node bundle.cjs", "test": "node --test test.cjs" },
+  "engines": { "node": ">=18" },
+  "dependencies": { "three": "0.159.0" }
+}
