@@ -1,0 +1,13 @@
+{
+  "name": "alaska-game",
+  "version": "1.0.0",
+  "description": "משחק הישרדות תלת־ממדי בעולם וירטואלי באלסקה",
+  "type": "commonjs",
+  "main": "server.cjs",
+  "scripts": {
+    "start": "node server.cjs",
+    "build": "node bundle.cjs",
+    "test": "node --test test.cjs"
+  },
+  "engines": { "node": ">=18" }
+}

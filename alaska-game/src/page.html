@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>הישרדות באלסקה</title>
+<meta name="claude:search" content="A 3D survival game in Hebrew set in a snowy virtual Alaska. The player explores with a husky, chops wood, lights fires, fishes through ice, avoids wolves and bears, and collects five radio parts to call a rescue helicopter. Low-poly WebGL look with day and night, blizzards and northern lights. Open-world survival adventure for keyboard, mouse or touch.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Karantina:wght@700&family=Rubik:wght@400;500;700&display=swap">
+<style>
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;overflow:hidden;color-scheme:dark;background:#071529;color:#f3f8fd;font:500 16px/1.45 Rubik,Arial,sans-serif;user-select:none;-webkit-user-select:none;touch-action:none}
+[hidden]{display:none!important}
+#view{position:fixed;inset:0;width:100%;height:100%;outline:0;touch-action:none}
+button{font:inherit;color:inherit;border:0;cursor:pointer;touch-action:manipulation}
+button:focus-visible{outline:3px solid #fff;outline-offset:3px}
+.fx{position:fixed;inset:0;pointer-events:none;opacity:0}
+#hurt{background:radial-gradient(ellipse at center,transparent 45%,#c81e1ecc)}
+#frost{background:radial-gradient(ellipse at center,transparent 40%,#d8f0ffcc)}
+
+#hud>*{position:fixed}
+body:not([data-mode=play]) #hud{display:none}
+.panel{background:#0a1c33cc;border-radius:14px}
+#stats{top:14px;right:14px;width:214px;padding:12px 14px;display:grid;gap:7px}
+.bar{display:grid;grid-template-columns:62px 1fr;align-items:center;font-size:14px}
+.bar i{height:10px;border-radius:5px;background:#ffffff26;overflow:hidden}
+.bar i::after{content:"";display:block;height:100%;border-radius:5px;background:var(--c);transform:scaleX(var(--v,1));transform-origin:right}
+.bar.low{color:#ff9c85;font-weight:700}
+#bag{display:flex;justify-content:space-between;font-size:14px;padding-top:3px}
+#bag b{font-size:16px}
+#mapbox{top:14px;left:14px;width:152px;padding:6px}
+#map{display:block;width:100%;border-radius:9px}
+#mapbox div{display:flex;justify-content:space-between;font-size:14px;padding:5px 4px 0}
+#compass{top:14px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:8px 16px;white-space:nowrap}
+#arrow{width:22px;height:22px;flex:none}
+#toast{top:21%;left:50%;transform:translate(-50%,-8px);max-width:min(88vw,560px);width:max-content;text-align:center;padding:10px 20px;font-size:18px;opacity:0;transition:opacity .25s,transform .25s;pointer-events:none}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+#act{bottom:104px;left:50%;transform:translateX(-50%);background:#f3f8fd;color:#0a1c33;font-weight:700;font-size:18px;padding:0 20px;min-height:52px;border-radius:26px;display:flex;align-items:center;gap:10px;white-space:nowrap}
+#act.bite{background:#ff5a36;color:#fff}
+kbd{font:700 14px Rubik,Arial,sans-serif;border-radius:6px;padding:2px 8px;background:#ffffff26}
+#act kbd{background:#0a1c3322}
+#tools{bottom:22px;left:50%;transform:translateX(-50%);display:flex;gap:8px}
+#tools button{background:#0a1c33cc;min-height:52px;padding:0 16px;border-radius:14px;display:flex;align-items:center;gap:9px;white-space:nowrap}
+#tools button:hover{background:#143255}
+#tools button:disabled{opacity:.5}
+#sys{bottom:22px;left:14px;display:flex;gap:8px}
+#sys button{background:#0a1c33cc;border-radius:12px;min-height:44px;padding:0 14px;font-size:14px}
+#stick{display:none;width:128px;height:128px;border-radius:50%;background:#0a1c3380;border:2px solid #ffffff59;left:18px;bottom:96px;touch-action:none}
+#knob{position:absolute;inset:34px;border-radius:50%;background:#f3f8fdd9;pointer-events:none}
+
+#menu{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;padding:clamp(20px,5vw,64px);overflow:auto;touch-action:pan-y}
+body[data-mode=play] #menu{display:none}
+body[data-mode=pause] #menu,body[data-mode=end] #menu{background:#071529b8}
+#menu h1{font:700 clamp(60px,12vw,124px)/.86 Karantina,Rubik,Arial,sans-serif;margin:0;text-wrap:balance}
+#lead{margin:14px 0 22px;max-width:29em;font-size:18px;text-shadow:0 1px 10px #071529}
+#start{background:#ff5a36;color:#1c0a04;font-weight:700;font-size:20px;min-height:58px;padding:0 38px;border-radius:29px}
+#start:hover{background:#ff7657}
+#keys{list-style:none;margin:28px 0 0;padding:14px 18px;display:flex;flex-wrap:wrap;gap:10px 24px;font-size:15px;background:#0a1c33cc;border-radius:14px}
+#keys .t{display:none}
+@media(pointer:coarse){
+ #stick{display:block}#hud kbd,#keys .k{display:none}#keys .t{display:list-item}
+ #tools{left:auto;right:14px;transform:none;flex-direction:column}
+ #act{bottom:28px}
+}
+@media(pointer:coarse) and (max-width:760px){
+ #act{bottom:240px}
+}
+@media(max-width:760px){
+ #stats{width:166px;padding:9px 11px;gap:4px;top:10px;right:10px}.bar{grid-template-columns:54px 1fr;font-size:13px}#bag,#mapbox div{font-size:13px}
+ #mapbox{width:112px;top:10px;left:10px}#mapbox .n{display:none}
+ #compass{top:178px;font-size:14px;padding:6px 12px}#toast{top:226px;font-size:16px}
+}
+@media(max-width:760px) and (pointer:fine){#tools{bottom:74px}#act{bottom:138px}#tools button{padding:0 11px;font-size:14px}}
+@media(max-height:480px){#compass{top:10px}#toast{top:64px}#menu h1{font-size:56px}#stick{bottom:66px}}
+@media(prefers-reduced-motion:reduce){#toast{transition:none}}
+</style>
+</head>
+<body data-mode="menu">
+<canvas id="view" tabindex="-1" aria-label="עולם המשחק"></canvas>
+<div id="frost" class="fx"></div><div id="hurt" class="fx"></div>
+<div id="hud">
+  <div id="stats" class="panel">
+    <div class="bar" id="health" role="meter" aria-label="בריאות" aria-valuemin="0" aria-valuemax="100" style="--c:#ff5a4d">בריאות<i></i></div>
+    <div class="bar" id="warmth" role="meter" aria-label="חום" aria-valuemin="0" aria-valuemax="100" style="--c:#ffb347">חום<i></i></div>
+    <div class="bar" id="food" role="meter" aria-label="שובע" aria-valuemin="0" aria-valuemax="100" style="--c:#f3a8a0">שובע<i></i></div>
+    <div class="bar" id="stamina" role="meter" aria-label="כוח" aria-valuemin="0" aria-valuemax="100" style="--c:#6fd0f2">כוח<i></i></div>
+    <div id="bag"><span>עצים <b id="wood">0</b></span><span>דגים <b id="fish">0</b></span><span>חלקים <b id="found" dir="ltr">0/5</b></span></div>
+  </div>
+  <div id="mapbox" class="panel"><canvas id="map" width="304" height="304" role="img" aria-label="מפה: אתרים בכתום, הבקתה בכחול כהה"></canvas><div><span class="n">צפון למעלה</span><span id="clock"></span></div></div>
+  <div id="compass" class="panel"><svg id="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1l8 21-8-5-8 5z" fill="#ff5a36"/></svg><span id="goal"></span></div>
+  <div id="toast" class="panel" role="status"></div>
+  <button id="act" hidden><kbd>E</kbd><span id="actText"></span></button>
+  <div id="tools">
+    <button id="fire"><kbd>F</kbd>מדורה</button>
+    <button id="eat"><kbd>R</kbd>אכול דג</button>
+    <button id="bark"><kbd>Q</kbd>בלטו, נבח!</button>
+  </div>
+  <div id="sys"><button id="pause">השהה</button><button id="mute" aria-pressed="false">השתק</button></div>
+  <div id="stick"><div id="knob"></div></div>
+</div>
+<main id="menu">
+  <div>
+    <h1 id="title">הישרדות באלסקה</h1>
+    <p id="lead">הרדיו בבקתה מפורק, וחמשת חלקיו פזורים בין דנאלי לקודיאק. צא עם בלטו ההאסקי, אסוף אותם וחזור להזעיק מסוק, לפני שהקור ישיג אותך.</p>
+    <button id="start">צא לדרך</button>
+  </div>
+  <ul id="keys">
+    <li class="k"><kbd dir="ltr">W A S D</kbd> תנועה</li><li class="k"><kbd>Shift</kbd> ריצה</li><li class="k"><kbd>עכבר</kbd> מבט</li>
+    <li class="k"><kbd>E</kbd> פעולה</li><li class="k"><kbd>F</kbd> מדורה (3 עצים)</li><li class="k"><kbd>R</kbd> אכילה</li><li class="k"><kbd>Q</kbd> נביחה שמבריחה חיות</li><li class="k"><kbd>P</kbd> השהיה</li>
+    <li class="t">העיגול משמאל: תנועה, ועד הקצה ריצה</li><li class="t">גרירה על המסך: מבט</li><li class="t">מדורה עולה 3 עצים, נביחה מבריחה חיות</li>
+  </ul>
+</main>
+<script>
+/*BUNDLE*/
+</script>
+</body>
+</html>
